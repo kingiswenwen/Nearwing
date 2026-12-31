@@ -30,7 +30,7 @@
   </array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.18.0</string>
-  <key>CFBundleVersion</key><string>70</string>
+  <key>CFBundleVersion</key><string>71</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>在你选择「检查直连条件」时检查路由器是否响应，或连接你指定的本地设备。不会自动建立端口映射。</string>

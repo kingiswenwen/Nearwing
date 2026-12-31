@@ -114,7 +114,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             (ui.guide, #selector(showGuide)), (ui.direct, #selector(showDirect)),
             (ui.sidebar.host, #selector(showHost)), (ui.access.edit, #selector(showHost)),
             (ui.access.stop, #selector(endAccess)), (ui.access.copy, #selector(copyLocalID)),
-            (ui.sidebar.help, #selector(showHelp)), (ui.sidebar.preferences, #selector(openSettings)),
+            (ui.sidebar.preferences, #selector(openSettings)),
             (ui.incoming, #selector(showIncoming)), (ui.sidebar.preview, #selector(testPattern)),
             (ui.fastPreview, #selector(previewFullHD)),
             (ui.sidebar.benchmark, #selector(performance)), (ui.primary, #selector(primaryAction)),
@@ -138,7 +138,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         ui.onConfigDrop = { [weak self] url in self?.receiveProfile(url) }
     }
 
-    @objc private func showGuide() { openGuide?() }
+    @objc func showGuide() { openGuide?() }
     @objc func showDirect() { openPeer?() }
     @objc func showPermissions() { settings(.permissions) }
     @objc private func showIncoming() { openFileRequest?() }
@@ -149,6 +149,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         case .host: showHost()
         case .connect: showDesktop(); focusID()
         case .direct: showDirect()
+        case .shareByAddress: openPeerForSharing?()
         case .permissions: showPermissions()
         case .devices: showDevices()
         case .files: showFiles()
@@ -1327,26 +1328,6 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(id, forType: .string)
-    }
-
-    static func connectionHelp() -> WorkspaceAlert {
-        let alert = WorkspaceStyle.alert("questionmark.circle")
-        alert.messageText = "如何连接两台 Mac"
-        alert.accessoryView = ConnectionHelp(in: alert)
-        return alert
-    }
-
-    @objc func showHelp() {
-        let prompt = Self.connectionHelp()
-        let result = prompt.runModal()
-        switch (prompt.accessoryView as? ConnectionHelp)?.destination(for: result) {
-        case .host: showHost()
-        case .connect: navigateFromGuide(.connect)
-        case .direct: showDirect()
-        case .shareByAddress: openPeerForSharing?()
-        case .devices: showDevices()
-        case nil: break
-        }
     }
 
     @objc func openSettings() { settings(nil) }

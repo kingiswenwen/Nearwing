@@ -134,8 +134,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             item.target = self
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
-        topic("如何连接两台 Mac…", "desktopcomputer", #selector(showHelp), key: "?")
-        topic("新手引导…", "list.bullet.clipboard", #selector(showGuide))
+        topic("使用指南…", "book", #selector(showGuide), key: "?")
         help.addItem(.separator())
         topic("检查直连条件…", "network", #selector(checkNetwork))
         topic("检查录屏与键鼠权限…", "lock.shield", #selector(permissionGuide))
@@ -162,8 +161,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             "设置服务器…": "使用设备 ID 时才需要。按地址直连可跳过。",
             "导入服务器文件…": "预览服务器配置，核对后再保存。",
             "粘贴配置码…": "从剪贴板读取配置码。先确认来源可信。",
-            "新手引导…": "分步学习如何连接、配对和共享，不会更改设置。",
-            "如何连接两台 Mac…": "对照两台 Mac 的操作步骤，按设备 ID 或地址连接，也可以配对常用设备。",
+            "使用指南…": "对照两台 Mac 的操作步骤，了解如何连接、共享和配对。",
             "检查直连条件…": "查看这台 Mac 和路由器的网络条件，无法判断对方是否在线。",
             "检查录屏与键鼠权限…": "如果共享时看不到画面或无法操作，检查系统是否已授权给当前打开的应用。",
             "关闭": "关闭当前窗口。关闭主窗口不会停止已开启的被控。",
@@ -222,18 +220,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     func menuNeedsUpdate(_ menu: NSMenu) { home?.populateQuickAccess(menu) }
 
     @objc private func showGuide() {
-        if let guide {
-            guide.showWindow(nil)
-            return
+        let tour = guide ?? WelcomeGuide(progressStore: .standard)
+        tour.onNavigate = { [weak self] destination in
+            WelcomeGuide.markSeen(in: .standard)
+            self?.home?.navigateFromGuide(destination)
         }
-        let tour = WelcomeGuide(progressStore: .standard)
-        tour.onNavigate = { [weak self] destination in self?.home?.navigateFromGuide(destination) }
         tour.onClose = { [weak self] in
             WelcomeGuide.markSeen(in: .standard)
             self?.guide = nil
         }
         guide = tour
+        NSApp.activate()
+        tour.window?.deminiaturize(nil)
         tour.showWindow(nil)
+        tour.window?.makeKeyAndOrderFront(nil)
     }
 
     @objc private func checkNetwork() {
@@ -253,7 +253,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     @objc private func permissionGuide() { sharing?.showPermissionGuide() }
 
     @objc private func showAbout() { Identity.showAbout() }
-    @objc private func showHelp() { home?.showHelp() }
     @objc private func desktop() { home?.showDesktop() }
     @objc private func files() { home?.showFiles() }
     @objc private func showFileRequest() { sharing?.showFileRequest() }

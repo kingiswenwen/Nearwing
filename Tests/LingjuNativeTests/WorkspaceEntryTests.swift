@@ -61,7 +61,7 @@ struct WorkspaceEntryTests {
             let commands = try #require(window.toolbar?.items.dropFirst(3))
             #expect(!commands.isEmpty && commands.allSatisfy { !$0.title.isEmpty && $0.image != nil })
             #expect(ui.direct.isBordered && commands.contains { $0.action == #selector(HomeWindowController.showPermissions) })
-            #expect(commands.suffix(2).map(\.title) == ["帮助", "设置"])
+            #expect(commands.suffix(2).map(\.title) == ["使用指南", "设置"])
             #expect(!ui.notes.isHidden && !ui.notes.frame.intersects(ui.access.frame))
             #expect(!ui.notes.frame.intersects(ui.scroll.frame))
             let labels = ui.notes.subviews.compactMap { $0 as? NSTextField }

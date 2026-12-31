@@ -1076,6 +1076,41 @@ extension WorkspaceTests {
 }
 
 extension WorkspaceTests {
+    @Test func sidebarAndToolbarUseOneGuideWithoutStartingEitherSideOfAConnection() throws {
+        _ = NSApplication.shared
+        let store = freshStore()
+        defer { try? FileManager.default.removeItem(at: store.file.deletingLastPathComponent()) }
+        let home = try HomeWindowController(store: store)
+        defer { home.close() }
+        let window = try #require(home.window)
+        window.setContentSize(window.minSize)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let sidebar = home.workspace.sidebar
+        let buttons = sidebar.subviews.compactMap { $0 as? WorkspaceButton }
+        #expect(buttons.filter { $0.title == "使用指南" } == [sidebar.guide])
+        #expect(sidebar.guide.symbol == "book" && sidebar.guide.shortcut == "⌘?")
+        #expect(!buttons.contains { $0.symbol == "questionmark.circle" })
+        #expect(sidebar.preferences.frame.width == sidebar.guide.frame.width && sidebar.guide.frame.width > 0)
+        let item = try #require(window.toolbar?.items.first { $0.itemIdentifier.rawValue == "Nearwing.help" })
+        let action = try #require(item.action)
+        #expect(item.label == "使用指南" && item.image != nil)
+        #expect(item.target === home && sidebar.guide.target === home)
+        #expect(sidebar.guide.action == action)
+        var guides = 0, direct = 0, sharing = 0
+        home.openGuide = { guides += 1 }
+        home.openPeer = { direct += 1 }
+        home.openPeerForSharing = { sharing += 1 }
+        sidebar.guide.performClick(nil)
+        #expect(NSApp.sendAction(action, to: item.target, from: item))
+        #expect(guides == 2 && direct == 0 && sharing == 0)
+        home.navigateFromGuide(.shareByAddress)
+        #expect(sharing == 1 && direct == 0)
+        home.navigateFromGuide(.direct)
+        #expect(sharing == 1 && direct == 1)
+        #expect(!home.canDialByID && !home.access.enabled && !window.isVisible)
+        #expect(!FileManager.default.fileExists(atPath: store.file.path))
+    }
+
     @Test func firstStepsAreLocalAndAccessibleAtMinimumSize() throws {
         _ = NSApplication.shared
         let store = freshStore()

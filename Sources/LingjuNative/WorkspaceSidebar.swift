@@ -70,7 +70,7 @@ import AppKit
         case Self.address: command = ("按地址连接", "link", #selector(HomeWindowController.showDirect), "按地址连接  ⌘J")
         case Self.permissions: command = ("访问权限", "hand.raised", #selector(HomeWindowController.showPermissions), "设置向对方请求的权限")
         case Self.preferences: command = ("设置", "gearshape", #selector(HomeWindowController.openSettings), "设置  ⌘,")
-        case Self.help: command = ("帮助", "questionmark.circle", #selector(HomeWindowController.showHelp), "查看两台 Mac 的连接步骤")
+        case Self.help: command = ("使用指南", "questionmark.circle", #selector(HomeWindowController.showGuide), "使用指南  ⌘?")
         default: return nil
         }
         let item = NSToolbarItem(itemIdentifier: id)
@@ -94,9 +94,8 @@ import AppKit
     let host = WorkspaceButton("被控设置", symbol: "lock.shield", kind: .navigation)
     let preview = WorkspaceButton("画面预览", symbol: "macwindow", kind: .navigation)
     let benchmark = WorkspaceButton("性能测评", symbol: "waveform.path.ecg", kind: .navigation)
-    let guide = WorkspaceButton("新手引导", symbol: "book", kind: .navigation)
+    let guide = WorkspaceButton("使用指南", symbol: "book", kind: .navigation)
     let preferences = WorkspaceButton("设置", symbol: "gearshape", kind: .navigation)
-    let help = WorkspaceButton("", symbol: "questionmark.circle", kind: .quiet)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -109,10 +108,12 @@ import AppKit
             button.shortcut = "⌘" + String(index + 1)
             addSubview(button)
         }
-        for b in [host, preview, benchmark, guide, preferences, help] { addSubview(b) }
+        for b in [host, preview, benchmark, guide, preferences] { addSubview(b) }
         host.shortcut = "⌘B"
         preview.shortcut = "⌘T"
         benchmark.shortcut = "⌘D"
+        guide.shortcut = "⌘?"
+        preferences.shortcut = "⌘,"
         WorkspaceStyle.help(navigation[0], "输入另一台 Mac 的设备 ID，或从收藏发起桌面连接。")
         WorkspaceStyle.help(navigation[1], "请求收发一个文件。双方都要允许，传输时不会共享桌面。")
         WorkspaceStyle.help(navigation[2], "管理这台 Mac 保存的设备和配对。收藏不会授予访问权。")
@@ -120,9 +121,7 @@ import AppKit
         WorkspaceStyle.help(preview, "用本机生成的测试图查看画面效果，无需录屏权限。")
         WorkspaceStyle.help(benchmark, "用测试图测量本机处理画面的速度。")
         WorkspaceStyle.help(preferences, "管理服务器、画质和访问权限。保存后生效。")
-        WorkspaceStyle.help(guide, "分三步了解如何连接两台 Mac。")
-        help.setAccessibilityLabel("使用帮助")
-        WorkspaceStyle.help(help, "对照两台 Mac 的操作步骤，按设备 ID 或地址连接，也可以配对常用设备。")
+        WorkspaceStyle.help(guide, "对照两台 Mac 的操作步骤，了解如何连接、共享和配对。")
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
@@ -136,7 +135,6 @@ import AppKit
         ])
         line.frame = NSRect(x: 19, y: h - 90, width: w - 38, height: 1)
         guide.frame = NSRect(x: 10, y: h - 83, width: w - 20, height: 34)
-        preferences.frame = NSRect(x: 10, y: h - 46, width: w - 59, height: 34)
-        help.frame = NSRect(x: w - 45, y: h - 46, width: 34, height: 34)
+        preferences.frame = NSRect(x: 10, y: h - 46, width: w - 20, height: 34)
     }
 }
