@@ -28,8 +28,8 @@ final class AccessStrip: NSView {
             layer.insertSublayer(indicator, at: 0)
         }
         iconBackdrop.backgroundColor = WorkspaceStyle.accent.withAlphaComponent(0.09).cgColor
-        iconBackdrop.cornerRadius = 11
-        iconBackdrop.frame = NSRect(x: 13, y: 16, width: 40, height: 40)
+        iconBackdrop.cornerRadius = 12
+        iconBackdrop.frame = NSRect(x: 17, y: 14, width: 44, height: 44)
         indicator.backgroundColor = color.cgColor
         indicator.cornerRadius = 3.5
         indicator.frame = NSRect(x: state.frame.minX - 11, y: 20, width: 7, height: 7)
@@ -43,7 +43,7 @@ final class AccessStrip: NSView {
     override var isFlipped: Bool { true }
     override init(frame: NSRect) {
         super.init(frame: frame)
-        icon.image = WorkspaceStyle.icon("desktopcomputer", WorkspaceStyle.accent, size: 22)
+        icon.image = WorkspaceStyle.icon("lock.shield", WorkspaceStyle.actionText, size: 22)
         icon.imageScaling = .scaleProportionallyUpOrDown
         copy.setAccessibilityLabel("复制本机设备 ID")
         WorkspaceStyle.help(copy, "把本机 ID 放进剪贴板。只发给你认识的人，对方仍要通过验证。")
@@ -84,11 +84,11 @@ final class AccessStrip: NSView {
     }
     override func layout() {
         super.layout()
-        icon.frame = NSRect(x: 19, y: 23, width: 28, height: 26)
+        icon.frame = NSRect(x: 25, y: 23, width: 28, height: 26)
         let w = bounds.width
         edit.frame = NSRect(x: w - 126, y: 20, width: 110, height: 32)
         stop.frame = NSRect(x: edit.frame.minX - 94, y: 20, width: 86, height: 32)
-        let start: CGFloat = 63
+        let start: CGFloat = 71
         let end = (stop.isHidden ? edit : stop).frame.minX - 12
         let gap: CGFloat = 18
         // Provide space for the text cell's drawing insets at fractional backing scales.
@@ -104,7 +104,7 @@ final class AccessStrip: NSView {
     override func draw(_ dirtyRect: NSRect) {
         WorkspaceStyle.box(bounds.insetBy(dx: 0.5, dy: 0.5), WorkspaceStyle.cardRadius, WorkspaceStyle.surface, stroke: WorkspaceStyle.edge)
         WorkspaceStyle.box(
-            NSRect(x: 13, y: 16, width: 40, height: 40), 11, WorkspaceStyle.accent.withAlphaComponent(0.09))
+            NSRect(x: 17, y: 14, width: 44, height: 44), 12, WorkspaceStyle.accent.withAlphaComponent(0.09))
         color.setFill()
         NSBezierPath(ovalIn: NSRect(x: state.frame.minX - 11, y: 20, width: 7, height: 7)).fill()
     }
@@ -115,27 +115,26 @@ final class AccessStrip: NSView {
     var files = false
 }
 
-/// Explain the selected row using the same observations as its status columns.
-/// The device list gets priority whenever the window cannot accommodate both.
+/// With one result, show the two status values and their explanations once,
+/// immediately below the device. Multiple results use the table's columns.
 @MainActor final class DeviceNotes: NSView {
     override var isFlipped: Bool { true }
     private let divider = NSBox()
-    private let titles = (0..<2).map { _ in WorkspaceStyle.text("", 13, .medium) }
+    private let separator = NSBox()
+    private let titles = (0..<2).map { _ in WorkspaceStyle.text("", 13, .semibold) }
     private let descriptions = (0..<2).map { _ in NSTextField(wrappingLabelWithString: "") }
-    private let symbols = ["antenna.radiowaves.left.and.right", "checkmark.shield"].map { name in
-        let view = NSImageView()
-        view.image = WorkspaceStyle.icon(name, WorkspaceStyle.actionText)
-        view.setAccessibilityElement(false)
-        return view
-    }
+    private let symbols = [NSImageView(), NSImageView()]
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        divider.boxType = .separator
-        addSubview(divider)
+        for rule in [divider, separator] {
+            rule.boxType = .separator
+            addSubview(rule)
+        }
         for index in titles.indices {
             descriptions[index].font = .systemFont(ofSize: 12)
             descriptions[index].textColor = .secondaryLabelColor
+            symbols[index].setAccessibilityElement(false)
             addSubview(titles[index])
             addSubview(descriptions[index])
             addSubview(symbols[index])
@@ -144,34 +143,46 @@ final class AccessStrip: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
-    func show(_ device: Device?, presence: DevicePresence?, pairing: PairStatus?, hasServer: Bool) {
-        titles[0].stringValue = "在线状态" + (presence.map { " · " + $0.label } ?? "")
-        titles[1].stringValue = "设备配对" + (pairing.map { " · " + $0.label } ?? "")
+    func show(_ device: Device, presence: DevicePresence, pairing: PairStatus, hasServer: Bool) {
+        let state = presence == .unknown ? "未确认" : presence.label
+        titles[0].stringValue = "在线状态  ·  " + state
+        titles[1].stringValue = "设备配对  ·  " + (pairing == .local ? "本机有记录" : pairing.label)
+        let statusColor: NSColor = switch presence {
+        case .online: WorkspaceStyle.positive
+        case .offline: WorkspaceStyle.caution
+        case .connecting: WorkspaceStyle.actionText
+        case .unknown: WorkspaceStyle.actionText
+        }
+        symbols[0].image = WorkspaceStyle.icon("antenna.radiowaves.left.and.right", statusColor)
+        symbols[1].image = WorkspaceStyle.icon(pairing == .verified ? "checkmark.shield.fill" : "shield",
+                                             pairing == .verified ? WorkspaceStyle.positive : WorkspaceStyle.actionText)
         descriptions[0].stringValue = hasServer
-            ? presence?.help ?? "连接后更新在线状态。邻翼不会在后台探测收藏设备。"
-            : "先设置服务器，再从「我的设备」导入离线收藏。"
+            ? (presence == .unknown ? "连接时确认对方是否在线。" : presence.help)
+            : "先设置服务器，再导入离线收藏。"
         descriptions[1].stringValue = hasServer
-            ? pairing?.help ?? "从「管理」中配对设备。仅收藏名称和 ID 不会授予访问权限。"
-            : "收藏只保存在本机。配对时仍需对方确认。"
+            ? (pairing == .local ? "连接时仍需对方验证本机密钥。" : pairing.help)
+            : "收藏保存在本机，配对需对方确认。"
         for (index, title) in titles.enumerated() {
-            title.setAccessibilityLabel([device?.alias, title.stringValue, descriptions[index].stringValue]
-                .compactMap { $0 }.joined(separator: "，"))
+            title.setAccessibilityLabel(device.alias + "，" + title.stringValue)
+            WorkspaceStyle.help(title, index == 0 ? presence.help : pairing.help)
         }
     }
 
     override func layout() {
         super.layout()
-        divider.frame = NSRect(x: 14, y: 0, width: bounds.width - 28, height: 1)
-        let narrow = bounds.width < 500
-        let step = min(narrow ? 82 : 70, floor(bounds.height / 2))
-        let start = floor((bounds.height - 2 * step) / 2)
-        let inset: CGFloat = narrow ? 41 : 50
-        let width = bounds.width - inset - 10
-        for index in titles.indices {
-            let y = start + CGFloat(index) * step + floor((step - (narrow ? 56 : 40)) / 2)
-            symbols[index].frame = NSRect(x: inset - 30, y: y, width: 22, height: 20)
-            titles[index].frame = NSRect(x: inset, y: y, width: width, height: 20)
-            descriptions[index].frame = NSRect(x: inset, y: y + 21, width: width, height: narrow ? 34 : 19)
+        guard !isHidden, bounds.height > 0 else { return }
+        let w = bounds.width
+        let inset: CGFloat = 16
+        let mid = floor(w / 2)
+        let top: CGFloat = 14
+        divider.frame = NSRect(x: inset, y: 0, width: w - 2 * inset, height: 1)
+        separator.frame = NSRect(x: mid, y: top, width: 1, height: bounds.height - 2 * top)
+        for i in titles.indices {
+            let x = CGFloat(i) * mid + 27
+            let textWidth = mid - 71 - inset
+            symbols[i].frame = NSRect(x: x, y: top, width: 24, height: 19)
+            titles[i].frame = NSRect(x: x + 44, y: top, width: textWidth, height: 19)
+            descriptions[i].frame = NSRect(x: x + 44, y: top + 22, width: textWidth, height: 35)
         }
     }
 }
@@ -184,6 +195,8 @@ final class AccessStrip: NSView {
     var navigation: [WorkspaceButton] { sidebar.navigation }
     var guide: WorkspaceButton { sidebar.guide }
     private let listBackground = WorkspaceStyle.card()
+    private let connectionBackground = WorkspaceStyle.card()
+    private let connectionSymbol = NSImageView()
     private let dropBorder = NSBox()
     let header = DeviceListHeader()
     let notes = DeviceNotes()
@@ -196,15 +209,7 @@ final class AccessStrip: NSView {
     let hint = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
     let fastPreview = WorkspaceButton("离线预览 1080p · 60 帧", symbol: "play.circle", kind: .link)
     let direct = WorkspaceButton("按地址连接", symbol: "link", kind: .secondary)
-    let permissions = WorkspaceButton("", symbol: "hand.raised", kind: .plain)
     let incoming = WorkspaceButton("来访文件请求", symbol: "tray.and.arrow.down", kind: .secondary)
-    let transferLabel = WorkspaceStyle.text("对方发起的请求", 15, .semibold)
-    let transferHint = WorkspaceStyle.text("在这台 Mac 上选择发送、接收或拒绝。", 12, .regular, .secondaryLabelColor)
-    private let fileRule = NSBox()
-    let fileSteps = [
-        WorkspaceStyle.text("对方先确认收发方向", 13, .medium),
-        WorkspaceStyle.text("发送方选文件，接收方选保存位置。", 12, .regular, .secondaryLabelColor),
-    ]
     let access = AccessStrip()
     let table = DeviceTable()
     let scroll = NSScrollView()
@@ -219,7 +224,6 @@ final class AccessStrip: NSView {
     let offlineHint = WorkspaceStyle.text("", 13, .regular, .secondaryLabelColor)
     let meter = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
     let warning = WorkspaceStyle.text("无法读取设置，请前往设置检查。", 12, .medium, WorkspaceStyle.caution)
-    private let rule = NSBox()
     var showBook = false
     var ready = false
     var onConfigDrop: ((URL) -> Void)?
@@ -228,8 +232,13 @@ final class AccessStrip: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        listBackground.titlePosition = .noTitle
-        addSubview(listBackground)
+        for background in [connectionBackground, listBackground] {
+            background.titlePosition = .noTitle
+            background.setAccessibilityElement(false)
+            addSubview(background)
+        }
+        connectionSymbol.setAccessibilityElement(false)
+        hero.addSubview(connectionSymbol)
         dropBorder.boxType = .custom
         dropBorder.borderColor = WorkspaceStyle.accent
         dropBorder.fillColor = .clear
@@ -240,16 +249,12 @@ final class AccessStrip: NSView {
         hero.wantsLayer = true
         access.wantsLayer = true
         registerForDraggedTypes([.fileURL])
-        rule.boxType = .separator
-        fileRule.boxType = .separator
-        addSubview(fileRule)
-        fileSteps.forEach(addSubview)
         for item in [
-            hero, access, section, search, add, header, scroll, notes, emptyIcon, emptyTitle, emptyHint, rule, warning,
-            clearSearch, offlineHint, localImport, meter, incoming, transferLabel, transferHint,
+            hero, access, section, search, add, header, scroll, notes, emptyIcon, emptyTitle, emptyHint, warning,
+            clearSearch, offlineHint, localImport, meter,
         ] as [NSView] { addSubview(item) }
         addSubview(dropBorder)
-        for item in [title, detail, primary, secondary, deviceID, hint, fastPreview, direct, permissions] as [NSView] {
+        for item in [title, detail, primary, secondary, deviceID, hint, fastPreview, direct, incoming] as [NSView] {
             hero.addSubview(item)
         }
         deviceID.font = .monospacedDigitSystemFont(ofSize: 16, weight: .medium)
@@ -263,7 +268,6 @@ final class AccessStrip: NSView {
         for link in [fastPreview, localImport] { link.alignment = .right }
         WorkspaceStyle.help(incoming, "返回对方发来的文件请求。没有待处理请求时打开本机被控设置。")
         WorkspaceStyle.help(direct, "两台 Mac 在同一网络时，用地址和端口直接连接（⌘J）。")
-        WorkspaceStyle.help(permissions, "查看或调整向对方请求的权限。修改预设后需保存。")
         WorkspaceStyle.help(fastPreview, "用生成的画面试试 1080p 和每秒 60 帧，不录屏、不联网，也不改动设置。")
         WorkspaceStyle.help(deviceID, "填对方给你的设备 ID，再按回车选择验证方式。这里不会自动收藏。")
         WorkspaceStyle.help(add, "把名称和设备 ID 存在这台 Mac。不会发起连接或授予权限。")
@@ -302,62 +306,45 @@ final class AccessStrip: NSView {
 
     override func layout() {
         super.layout()
-        let w = bounds.width
-        let h = bounds.height
-        let x: CGFloat = w < 645 ? 18 : 24
-        let files = hero.files
-        let total = max(0, w - 2 * x)
-        let width = files ? floor((total - 40) * 0.49) : total
+        let compact = bounds.height < 600
+        let x: CGFloat = bounds.width < 645 ? 18 : 24
+        let width = max(0, bounds.width - 2 * x)
         let end = x + width
-        let safeTop = safeAreaInsets.top
-        let top = safeTop + (h < 550 ? 12 : 16) + (warning.isHidden ? 0 : 24)
-        let spacing: CGFloat = h < 550 ? 14 : 18
-        let bottom = h - spacing
-        warning.frame = NSRect(x: x, y: safeTop + 9, width: total, height: 20)
-        access.frame = NSRect(x: x, y: bottom - 72, width: total, height: 72)
-        let foot = access.frame.minY - spacing
-        let side = end + 40
-        let right = max(0, total - width - 40)
-        fileRule.isHidden = !files
-        if files {
-            hero.frame = NSRect(x: side, y: top, width: right, height: 142)
-            layoutRequest(right)
-            rule.frame = NSRect(x: end + 20, y: top, width: 1, height: foot - top)
-            let steps = top + 148 + min(28, max(0, floor((foot - top - 312) / 3)))
-            fileSteps[0].frame = NSRect(x: side, y: steps, width: right, height: 20)
-            fileSteps[1].frame = NSRect(x: side, y: steps + 23, width: right, height: 19)
-            let receive = min(foot - 95, steps + 115)
-            fileRule.frame = NSRect(x: side, y: floor((steps + 42 + receive) / 2), width: right, height: 1)
-            transferLabel.frame = NSRect(x: side, y: receive, width: right, height: 22)
-            transferHint.frame = NSRect(x: side, y: receive + 25, width: right, height: 20)
-            incoming.frame = NSRect(x: side, y: receive + 54, width: right, height: WorkspaceStyle.actionHeight)
-        } else {
-            hero.frame = NSRect(x: x, y: top, width: width, height: ready ? 84 : 104)
-            layoutConnection(width)
-            rule.frame = NSRect(x: x, y: hero.frame.maxY + 8, width: width, height: 1)
-        }
-        let sectionTop = showBook || files ? top : hero.frame.maxY + 20
-        rule.isHidden = showBook
+        let top = safeAreaInsets.top + (compact ? 12 : 22) + (warning.isHidden ? 0 : 24)
+        let gap: CGFloat = compact ? 14 : 20
+        warning.frame = NSRect(x: x, y: safeAreaInsets.top + 9, width: width, height: 20)
+        access.frame = NSRect(x: x, y: bounds.height - gap - 72, width: width, height: 72)
+        let heroHeight: CGFloat = (compact ? 94 : 114) + (ready ? 0 : 24)
+        hero.frame = NSRect(x: x, y: top, width: width, height: heroHeight)
+        connectionBackground.frame = hero.frame
+        connectionBackground.isHidden = showBook
+        layoutConnection(width, compact: compact)
+        let sectionTop = showBook ? top : hero.frame.maxY + gap
         section.frame = NSRect(x: x, y: sectionTop + 4, width: section.fittingSize.width + 4, height: 23)
         meter.frame = NSRect(x: section.frame.maxX + 6, y: sectionTop + 7, width: 44, height: 18)
         add.frame = NSRect(x: end - 108, y: sectionTop, width: 108, height: 30)
-        let fieldWidth = min(218, max(120, add.frame.minX - meter.frame.maxX - 20))
-        search.frame = files
-            ? NSRect(x: x, y: sectionTop + 39, width: width, height: 30)
-            : NSRect(x: add.frame.minX - fieldWidth - 10, y: sectionTop, width: fieldWidth, height: 30)
+        let fieldWidth = min(260, max(120, add.frame.minX - meter.frame.maxX - 20))
+        search.frame = NSRect(x: add.frame.minX - fieldWidth - 10, y: sectionTop, width: fieldWidth, height: 30)
         let trailing: CGFloat = localImport.isHidden ? 0 : 154
         offlineHint.frame = NSRect(x: x, y: sectionTop + 41, width: width - trailing, height: 20)
         localImport.frame = NSRect(x: end - 150, y: sectionTop + 34, width: 150, height: 32)
-        let y = sectionTop + (showBook || (files && !search.isHidden) ? 77 : 41)
-        let available = max(0, foot - y)
-        let inset: CGFloat = files ? 2 : 30
+        let y = sectionTop + (showBook ? 77 : compact ? 40 : 46)
+        let available = max(0, access.frame.minY - gap - y)
+        let inset: CGFloat = header.isHidden ? 2 : 30
         let count = min(CGFloat(table.numberOfRows), floor((available - inset) / table.rowHeight))
-        let height = scroll.isHidden ? available : max(0, count) * table.rowHeight + inset
-        notes.isHidden = scroll.isHidden || available - height < (files ? 132 : 104)
-        notes.frame = NSRect(x: x, y: y + height, width: width, height: max(0, available - height))
-        listBackground.frame = NSRect(x: x, y: y, width: width, height: notes.isHidden ? height : available)
+        let rows = max(0, count) * table.rowHeight
+        let listHeight = scroll.isHidden ? min(available, compact ? 156 : 202) : rows + inset
+        notes.isHidden = scroll.isHidden || table.numberOfRows != 1
+        let notesHeight: CGFloat = notes.isHidden ? 0 : min(width < 768 ? 86 : 74, max(0, available - listHeight))
+        notes.frame = NSRect(x: x, y: y + listHeight, width: width, height: notesHeight)
+        listBackground.frame = NSRect(x: x, y: y, width: width, height: listHeight + notesHeight)
+        // Keep a live stop button fixed while searching or resizing the list.
+        // When sharing is off, let the local controls follow the last row.
+        if access.stop.isHidden {
+            access.frame.origin.y = min(access.frame.minY, listBackground.frame.maxY + gap)
+        }
         dropBorder.frame = bounds.insetBy(dx: 2, dy: 2)
-        scroll.frame = NSRect(x: x + 1, y: y + inset - 1, width: width - 2, height: max(0, height - inset))
+        scroll.frame = NSRect(x: x + 1, y: y + inset - 1, width: width - 2, height: rows)
         header.frame = NSRect(x: x + 1, y: y + 2, width: scroll.contentSize.width, height: 27)
         if let column = table.tableColumns.first { column.width = scroll.contentSize.width }
         let middle = floor(listBackground.frame.midY)
@@ -374,7 +361,7 @@ final class AccessStrip: NSView {
         primary.isEnabled = !ready || valid
         guard ready else { return }
         let invalid = !value.isEmpty && !valid
-        title.stringValue = invalid ? "请输入 6–16 位数字或自定义 ID" : (hero.files ? "发起请求" : "快速连接")
+        title.stringValue = invalid ? "请输入 6–16 位数字或自定义 ID" : (hero.files ? "发起传输" : "快速连接")
         title.textColor = invalid ? WorkspaceStyle.caution : .labelColor
     }
 
@@ -384,47 +371,41 @@ final class AccessStrip: NSView {
             incoming.bezelColor = WorkspaceStyle.accent
             if #available(macOS 26, *) { incoming.tintProminence = .secondary }
         }
-        if access.hasIncomingFile {
-            transferLabel.stringValue = access.awaiting ? "有新的文件请求" : "正在收发文件"
-            transferHint.stringValue = "回到文件窗口，查看或处理对方的请求。"
-            incoming.rename("查看来访请求")
-        } else {
-            transferLabel.stringValue = "接收对方的请求"
-            transferHint.stringValue = "在被控设置允许单文件传输，每次确认。"
-            incoming.rename("设置文件接收")
-        }
+        incoming.rename(access.hasIncomingFile ? "查看来访请求" : "设置文件接收")
+        incoming.symbol = access.hasIncomingFile ? "tray.full" : "tray.and.arrow.down"
         WorkspaceStyle.help(incoming, access.hasIncomingFile
             ? "回到对方发来的文件请求。" : "打开本机被控设置。只传文件时可以选「仅收发文件」。")
     }
 
-    private func layoutRequest(_ width: CGFloat) {
-        title.frame = NSRect(x: 0, y: 4, width: width, height: 24)
-        hint.frame = NSRect(x: 0, y: 33, width: width, height: 20)
-        hint.alignment = .left
-        deviceID.frame = NSRect(x: 0, y: 58, width: width, height: 32)
-        detail.frame = NSRect(x: 0, y: 60, width: width, height: 22)
-        let actionWidth = ready ? width : floor((width - 8) / 2)
-        primary.frame = NSRect(x: 0, y: 97, width: actionWidth, height: WorkspaceStyle.actionHeight)
-        secondary.frame = NSRect(x: width - actionWidth, y: 97, width: actionWidth, height: WorkspaceStyle.actionHeight)
+    func setConnectionSymbol(_ symbol: String) {
+        connectionSymbol.image = WorkspaceStyle.icon(symbol, WorkspaceStyle.actionText, size: 17)
     }
 
-    private func layoutConnection(_ width: CGFloat) {
-        title.frame = NSRect(x: 0, y: 1, width: width - 248, height: 24)
-        detail.frame = NSRect(x: 0, y: 30, width: width, height: 20)
-        permissions.frame = NSRect(x: width - 148, y: 0, width: 148, height: 29)
-        hint.frame = NSRect(x: width - 242, y: 0, width: 242, height: 22)
+    private func layoutConnection(_ width: CGFloat, compact: Bool) {
+        let inset: CGFloat = compact ? 14 : 20
+        let top: CGFloat = compact ? 11 : 18
+        let end = width - inset
+        connectionSymbol.frame = NSRect(x: inset, y: top + 1, width: 23, height: 21)
+        let titleWidth = min(255, width - inset * 2 - 225)
+        title.frame = NSRect(x: inset + 30, y: top, width: titleWidth, height: 23)
+        let hintStart = title.frame.maxX + 8
+        hint.frame = NSRect(x: hintStart, y: top + 2, width: end - hintStart, height: 20)
         hint.alignment = .right
-        fastPreview.frame = NSRect(x: width - 186, y: 65, width: 186, height: 30)
-        if ready {
-            let end = width - 148
-            deviceID.frame = NSRect(x: 0, y: 36, width: end - 124, height: 38)
-            primary.frame = NSRect(x: end - 114, y: 35, width: 114, height: WorkspaceStyle.actionHeight)
-            direct.frame = NSRect(x: width - 136, y: 35, width: 136, height: WorkspaceStyle.actionHeight)
-        } else {
-            primary.frame = NSRect(x: 0, y: 60, width: 134, height: WorkspaceStyle.actionHeight)
-            secondary.frame = NSRect(x: 144, y: 60, width: 130, height: WorkspaceStyle.actionHeight)
-        }
+        detail.frame = NSRect(x: inset, y: top + 28, width: end - inset, height: 20)
+        let y = hero.bounds.height - (compact ? 12 : 18) - WorkspaceStyle.actionHeight
+        let alternate: CGFloat = hero.files ? 144 : 136
+        let actionWidth: CGFloat = hero.files ? 124 : 108
+        let actionX = end - alternate - 10 - actionWidth
+        let entry = NSRect(x: inset, y: y + 1, width: actionX - inset - 10, height: WorkspaceStyle.actionHeight - 2)
+        deviceID.frame = entry
+        primary.frame = NSRect(x: ready ? actionX : inset, y: y, width: ready ? actionWidth : 135, height: WorkspaceStyle.actionHeight)
+        secondary.frame = NSRect(x: inset + 145, y: y, width: 130, height: WorkspaceStyle.actionHeight)
+        fastPreview.frame = NSRect(x: end - 190, y: y + 5, width: 190, height: 30)
+        let alternative = NSRect(x: end - alternate, y: y, width: alternate, height: WorkspaceStyle.actionHeight)
+        direct.frame = alternative
+        incoming.frame = alternative
     }
+
     private func configuration(from sender: NSDraggingInfo) -> URL? {
         guard
             let urls = sender.draggingPasteboard.readObjects(

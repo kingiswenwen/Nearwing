@@ -30,7 +30,7 @@
   </array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.18.0</string>
-  <key>CFBundleVersion</key><string>68</string>
+  <key>CFBundleVersion</key><string>69</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>在你启动网络检查时读取网关是否响应，或连接你指定的本地设备。不会自动建立端口映射。</string>

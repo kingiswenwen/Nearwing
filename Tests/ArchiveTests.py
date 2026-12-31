@@ -65,12 +65,17 @@ class DistributionTests(TestCase):
             self.assertNotIn("PrivateSign.py", commands)
             self.assertNotRegex(commands, r"Nearwing-B[0-9]")
 
-    def test_numbered_artwork_and_private_signing_are_explicit(self):
+    def test_development_uses_the_shared_icon_with_separate_metadata_and_signing(self):
         for setting in ("NEARWING_PRIVATE_DEVELOPMENT=1", "NEARWING_CHANNEL=development"):
             commands = self.plan("package", setting)
             self.assertIn("Tests/BundleArchive.py dist/Nearwing-B", commands)
             self.assertIn("App/BuildDevelopment.swift", commands)
-            self.assertIn("cp .build/development/Resources/Nearwing.icns .build/development/Resources/Assets.car ", commands)
+            self.assertIn("cp .build/development/Info.plist ", commands)
+            icons = ".build/Nearwing.bundle/Contents/Resources"
+            self.assertIn(f"cp {icons}/Nearwing.icns {icons}/Assets.car ", commands)
+            self.assertEqual(commands.count("actool --compile"), 1)
+            self.assertNotIn("development/Resources", commands)
+            self.assertNotIn("development/Nearwing.icon", commands)
             private = setting == "NEARWING_PRIVATE_DEVELOPMENT=1"
             self.assertEqual(commands.count("Tests/PrivateSign.py "), 2 if private else 0)
             if private:
@@ -86,7 +91,20 @@ class DistributionTests(TestCase):
             with self.assertRaises(ValueError):
                 check_output_directory(Path(name))
 
-    def test_rejects_one_numbered_icon_in_an_otherwise_plain_bundle(self):
+    def test_development_script_only_generates_bundle_metadata(self):
+        root = Path(__file__).resolve().parents[1]
+        source = plistlib.loads((root / "App/Info.plist").read_bytes())
+        build, version = source["CFBundleVersion"], source["CFBundleShortVersionString"]
+        with TemporaryDirectory() as temp:
+            out = Path(temp) / "development"
+            subprocess.run(["xcrun", "swift", "-swift-version", "6", "-warnings-as-errors",
+                            "App/BuildDevelopment.swift", out], cwd=root, check=True)
+            self.assertEqual(list(out.iterdir()), [out / "Info.plist"])
+            self.assertEqual(plistlib.loads((out / "Info.plist").read_bytes()),
+                             dict(source, NearwingDevelopment=True, CFBundleName=f"Nearwing B{build}",
+                                  CFBundleDisplayName=f"邻翼远程 B{build} · Nearwing {version}"))
+
+    def test_stale_numbered_icon_resources_are_rejected_on_both_channels(self):
         with TemporaryDirectory() as temp:
             build = Path(temp)
             public = build / "Nearwing.bundle/Contents/Resources"
@@ -97,13 +115,14 @@ class DistributionTests(TestCase):
                     (folder / icon).write_bytes(content)
             for icon in ("Assets.car", "Nearwing.icns"):
                 (build / icon).write_bytes(b"plain")
-            check_icons(build, False, build)
+            check_icons(build, build)
             for icon in ("Assets.car", "Nearwing.icns"):
                 (build / icon).write_bytes(b"numbered")
                 with self.assertRaises(SystemExit):
-                    check_icons(build, False, build)
+                    check_icons(build, build)
                 (build / icon).write_bytes(b"plain")
-            check_icons(private, True, build)
+            with self.assertRaises(SystemExit):
+                check_icons(private, build)
 
     def test_release_rejects_a_development_certificate(self):
         with patch("PackageCheck.subprocess.check_output") as codesign:

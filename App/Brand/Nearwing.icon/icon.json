@@ -1,7 +1,4 @@
 {
-  "fill": {
-    "automatic-gradient": "extended-srgb:0.94510,0.98431,1.00000,1.00000"
-  },
   "groups": [
     {
       "name": "Exchange",
@@ -9,52 +6,116 @@
         {
           "name": "Exchange",
           "image-name": "Exchange.svg",
+          "glass": true,
           "position": {
-            "scale": 1.045,
+            "scale": 1.015,
             "translation-in-points": [
-              0,
-              0
+              -5,
+              5
             ]
           }
         }
-      ]
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.55
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.1
+      }
     },
     {
       "name": "Laptop",
       "layers": [
         {
+          "name": "LaptopScreen",
+          "image-name": "LaptopScreen.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.015,
+            "translation-in-points": [
+              -5,
+              5
+            ]
+          }
+        },
+        {
           "name": "Laptop",
           "image-name": "Laptop.svg",
+          "glass": true,
           "position": {
-            "scale": 1.045,
+            "scale": 1.015,
             "translation-in-points": [
-              0,
-              0
+              -5,
+              5
             ]
           }
         }
-      ]
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.82
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.22
+      }
     },
     {
       "name": "Desktop",
       "layers": [
         {
+          "name": "DesktopScreen",
+          "image-name": "DesktopScreen.svg",
+          "glass": true,
+          "position": {
+            "scale": 1.015,
+            "translation-in-points": [
+              -5,
+              5
+            ]
+          }
+        },
+        {
           "name": "Desktop",
           "image-name": "Desktop.svg",
+          "glass": true,
           "position": {
-            "scale": 1.045,
+            "scale": 1.015,
             "translation-in-points": [
-              0,
-              0
+              -5,
+              5
             ]
           }
         }
-      ]
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.7
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.14
+      }
     }
   ],
   "supported-platforms": {
     "squares": [
       "macOS"
     ]
-  }
+  },
+  "fill-specializations": [
+    {
+      "value": {
+        "automatic-gradient": "extended-srgb:0.92549,0.97255,1.00000,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "automatic-gradient": "extended-srgb:0.06275,0.09804,0.16078,1.00000"
+      }
+    }
+  ]
 }

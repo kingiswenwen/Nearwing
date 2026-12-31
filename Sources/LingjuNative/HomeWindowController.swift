@@ -80,6 +80,8 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         window.title = page.title
         window.setAccessibilityTitle(Identity.name + " · " + page.title)
         window.backgroundColor = WorkspaceStyle.canvas
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 804, height: 516)
         let split = WorkspaceSplit()
@@ -112,7 +114,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             (ui.sidebar.host, #selector(showHost)), (ui.access.edit, #selector(showHost)),
             (ui.access.stop, #selector(endAccess)), (ui.access.copy, #selector(copyLocalID)),
             (ui.sidebar.help, #selector(showHelp)), (ui.sidebar.preferences, #selector(openSettings)),
-            (ui.permissions, #selector(showPermissions)), (ui.incoming, #selector(showIncoming)), (ui.sidebar.preview, #selector(testPattern)),
+            (ui.incoming, #selector(showIncoming)), (ui.sidebar.preview, #selector(testPattern)),
             (ui.fastPreview, #selector(previewFullHD)),
             (ui.sidebar.benchmark, #selector(performance)), (ui.primary, #selector(primaryAction)),
             (ui.secondary, #selector(secondaryAction)), (ui.deviceID, #selector(primaryAction)),
@@ -230,23 +232,16 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         for button in ui.navigation { button.chosen = button.tag == page.rawValue }
         window?.title = switch page {
         case .desktop: "连接另一台 Mac"
-        case .transfer: "收发单个文件"
+        case .transfer: "收发文件"
         case .devices: "管理收藏"
         }
         window?.setAccessibilityTitle(Identity.name + " · " + page.title)
-        if let window, let split = window.contentViewController as? WorkspaceSplit {
-            split.updateToolbar(in: window, page: page, mode: mode)
-        }
         ui.warning.isHidden = true
         ui.incoming.isHidden = !files
         ui.showIncoming(access)
-        ui.fileSteps.forEach { $0.isHidden = !files }
-        ui.transferHint.isHidden = !files
-        ui.transferLabel.isHidden = !files
         ui.showBook = page == .devices
         ui.hero.isHidden = ui.showBook
         ui.hero.files = files
-        ui.table.rowHeight = files ? 68 : 48
         ui.offlineHint.isHidden = !ui.showBook
         if !hasServer {
             ui.offlineHint.stringValue = "离线收藏保存在本机，配置服务器后可手动导入。"
@@ -263,16 +258,19 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         ui.secondary.isHidden = ui.ready || ui.showBook
         ui.fastPreview.isHidden = mode != .setup || files
         ui.direct.isHidden = mode != .desktop
-        ui.permissions.isHidden = mode != .desktop
         let preset: String = switch configuration.access.preset {
         case .viewOnly: "仅查看"
         case .office: "日常办公"
         case .full: "完整控制"
         case nil: "自定义"
         }
-        ui.permissions.rename("权限 · " + preset)
-        ui.hint.isHidden = !ui.fastPreview.isHidden || !ui.permissions.isHidden
+        if let window, let split = window.contentViewController as? WorkspaceSplit {
+            split.updateToolbar(in: window, mode: mode, preset: preset)
+        }
+        ui.setConnectionSymbol(ui.ready ? (files ? "arrow.up.arrow.down" : "display") : "network")
+        ui.hint.isHidden = ui.showBook || !ui.fastPreview.isHidden
         ui.detail.isHidden = ui.ready
+        ui.hint.toolTip = nil
         ui.primary.symbol = ""
         ui.secondary.symbol = "square.and.arrow.down"
         ui.title.textColor = .labelColor
@@ -309,7 +307,8 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             case .forceRelay: path = "仅中转"
             case .directOnly: path = "仅直连"
             }
-            ui.hint.stringValue = "选择左侧设备，或直接输入对方的 ID。"
+            ui.hint.stringValue = files ? "每次收发一个文件，需对方确认" : path
+            ui.hint.toolTip = files ? "选中下方设备可填入 ID。对方确认方向后，发送方选择文件，接收方选择保存位置。" : "当前连接方式。可在「设置 → 连接与网络」中更改。"
             ui.deviceID.toolTip = path + "。按回车选择验证方式，不会自动收藏。"
             ui.deviceID.setAccessibilityHelp(ui.deviceID.toolTip)
         case .devices: break
@@ -361,7 +360,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         } else {
             title = "连接"
         }
-        cell.isRecipient = page == .transfer
+        cell.singleDevice = visibleDevices.count == 1
         populate(cell, item, action: title)
         loadPairRecord(for: item)
         cell.open.target = self
@@ -417,11 +416,9 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     private func updateDeviceNotes() {
         guard let ui = mounted else { return }
-        let device = selected ?? (visibleDevices.count == 1 ? visibleDevices.first : nil)
-        let pair: PairStatus? = device.map {
-            verified.contains($0.id) ? .verified : pairing[$0.id] ?? .unknown
-        }
-        ui.notes.show(device, presence: device.map { presence[$0.id] ?? .unknown },
+        guard visibleDevices.count == 1, let device = visibleDevices.first else { return }
+        let pair = verified.contains(device.id) ? PairStatus.verified : pairing[device.id] ?? .unknown
+        ui.notes.show(device, presence: presence[device.id] ?? .unknown,
                       pairing: pair, hasServer: configuration.server != nil)
     }
 
@@ -461,20 +458,22 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             deviceID.stringValue = ""
         }
         table.deselectAll(nil)
+        let rowHeight: CGFloat = visibleDevices.count == 1 ? 72 : 48
+        if table.rowHeight != rowHeight { table.rowHeight = rowHeight }
         table.reloadData()
         if let prior, let index = visibleDevices.firstIndex(of: prior) {
             table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         }
         let empty = visibleDevices.isEmpty
         ui.scroll.isHidden = empty
-        ui.header.isHidden = empty || page == .transfer
+        ui.header.isHidden = visibleDevices.count < 2
         ui.emptyIcon.isHidden = !empty
         ui.emptyTitle.isHidden = !empty
         ui.emptyHint.isHidden = !empty || !devices.isEmpty
         ui.clearSearch.isHidden = !empty || devices.isEmpty
         ui.emptyTitle.stringValue = devices.isEmpty ? "还没有收藏设备" : "没有找到匹配的设备"
         if page == .transfer {
-            ui.emptyHint.stringValue = "点「添加设备」保存对方 ID。"
+            ui.emptyHint.stringValue = ui.ready ? "输入对方 ID 即可请求收发文件，也可以先添加设备。" : "点「添加设备」保存对方 ID。"
         } else {
             ui.emptyHint.stringValue = configuration.server == nil
                 ? "可先添加名称和 ID。配置服务器后，在「我的设备」导入离线收藏。"
@@ -484,7 +483,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             devices.isEmpty ? "star" : "magnifyingglass", .secondaryLabelColor, size: 28)
         ui.meter.stringValue = devices.isEmpty ? "" : "\(visibleDevices.count) 台"
         if search.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
-            ui.section.stringValue = ui.showBook ? "全部设备" : page == .transfer ? "选择设备" : "收藏设备"
+            ui.section.stringValue = ui.showBook ? "全部设备" : page == .transfer ? "收发设备" : "收藏设备"
         } else {
             ui.section.stringValue = "搜索结果"
         }

@@ -863,10 +863,10 @@ extension WorkspaceTests {
                 home.select(page)
                 window.contentView?.layoutSubtreeIfNeeded()
                 #expect(content.scroll.frame.height == content.table.rowHeight)
-                #expect(content.table.rowHeight == (page == .transfer ? 68 : 48))
-                #expect(content.header.isHidden == (page == .transfer))
+                #expect(content.table.rowHeight == 72)
+                #expect(content.header.isHidden && !content.notes.isHidden)
                 #expect(content.primary.kind == .primary)
-                #expect(content.permissions.title.contains("日常办公"))
+                #expect(window.toolbar?.items.contains { $0.title.contains("日常办公") } == true)
                 let displayed = labels(content) + labels(content.sidebar)
                     + (window.toolbar?.items.flatMap { [$0.label, $0.toolTip ?? ""] } ?? [])
                 for value in [server.idServer, server.relayServer, server.publicKey] {
@@ -1065,7 +1065,7 @@ extension WorkspaceTests {
             home.updateHost(.init(id: "987654321", enabled: true, listening: true, status: "等待连接"))
             home.select(.transfer)
             ui.layoutSubtreeIfNeeded()
-            #expect(ui.hero.frame.minX > ui.scroll.frame.maxX)
+            #expect(ui.hero.frame.minX == ui.access.frame.minX && ui.hero.frame.maxY <= ui.scroll.frame.minY)
             #expect(ui.hero.bounds.contains(ui.primary.frame) && ui.access.frame.width > 540)
             #expect(ui.access.edit.frame == edit)
             #expect(ui.access.stop.frame.maxX + 8 <= edit.minX)
@@ -1285,7 +1285,7 @@ extension WorkspaceTests {
             }
             #expect(ui.scroll.contentSize.height >= 4 * ui.table.rowHeight)
             #expect(row.more.imagePosition == .imageTrailing && row.more.imageHugsTitle)
-            #expect(ui.permissions.imageHugsTitle && ui.direct.imageHugsTitle)
+            #expect(ui.incoming.imageHugsTitle && ui.direct.imageHugsTitle)
         }
     }
 }
@@ -1375,15 +1375,9 @@ extension WorkspaceTests {
             ui.table.selectRowIndexes([0], byExtendingSelection: false)
             window.display()
             #expect(cell.backgroundStyle == .emphasized)
-            #expect(!cell.status.isHidden && !cell.pairing.isHidden)
-            if page == .transfer {
-                #expect(cell.open.isHidden && cell.recent.isHidden)
-                #expect(!cell.status.frame.intersects(cell.pairing.frame))
-                #expect(!cell.pairing.frame.intersects(cell.more.frame))
-            } else {
-                #expect(cell.open.bezelColor == .white)
-                #expect(cell.open.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .black)
-            }
+            #expect(cell.singleDevice && cell.status.isHidden && cell.pairing.isHidden && !ui.notes.isHidden)
+            #expect(!cell.open.isHidden && cell.open.bezelColor == .white)
+            #expect(cell.open.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .black)
             #expect(cell.status.textColor == WorkspaceStyle.selectedText)
             #expect(cell.pairing.textColor == WorkspaceStyle.selectedText)
             #expect(cell.more.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == WorkspaceStyle.selectedText)
@@ -1394,23 +1388,22 @@ extension WorkspaceTests {
             ui.table.deselectAll(nil)
             window.display()
             #expect(cell.status.textColor == WorkspaceStyle.positive && cell.pairing.textColor == WorkspaceStyle.positive)
-            #expect(cell.more.contentTintColor == .secondaryLabelColor && cell.open.bezelColor == nil)
+            #expect(cell.more.contentTintColor == .secondaryLabelColor && cell.open.bezelColor == WorkspaceStyle.accent)
         }
         #expect(try store.load() == config)
     }
 }
 
 extension WorkspaceTests {
-    @Test func narrowRecipientKeepsStatusBelowManagementWithPersistentScrollbars() throws {
+    @Test func recipientTableKeepsStatusClearOfActionsWithPersistentScrollbars() throws {
         _ = NSApplication.shared
-        let cell = DeviceCell(frame: NSRect(x: 0, y: 0, width: 232, height: 68))
-        cell.isRecipient = true
+        let cell = DeviceCell(frame: NSRect(x: 0, y: 0, width: 533, height: 48))
         cell.populate(try Device(id: "123456789", alias: "书房"), presence: .unknown,
                       pair: .unknown, last: nil, action: "收发")
         cell.layoutSubtreeIfNeeded()
         for label in [cell.status, cell.pairing] {
             #expect(cell.bounds.contains(label.frame) && label.intrinsicContentSize.width <= label.frame.width)
-            #expect(!label.frame.intersects(cell.more.frame))
+            #expect(!label.frame.intersects(cell.more.frame) && !label.frame.intersects(cell.open.frame))
         }
     }
 

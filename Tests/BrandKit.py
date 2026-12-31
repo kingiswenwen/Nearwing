@@ -42,13 +42,15 @@ def publish(folder, source):
             items[filename] = (folder / filename).read_bytes()
     for item in ("Nearwing-AppIcon.png", "Nearwing-Identity.png", "Nearwing-Sizes.png"):
         items[item] = (folder / item).read_bytes()
-    layers = ["Exchange.svg", "Laptop.svg", "Desktop.svg"]
-    if sorted(p.name for p in (source / "Assets").glob("*.svg")) != sorted(layers):
+    # Both screen panes sit above their device frames, with the arrows in front.
+    stacks = [["Exchange.svg"], ["LaptopScreen.svg", "Laptop.svg"], ["DesktopScreen.svg", "Desktop.svg"]]
+    layers = [layer for stack in stacks for layer in stack]
+    if sorted(p.name for p in (source / "Assets").iterdir()) != sorted(layers):
         raise ValueError("Unexpected icon artwork")
     for item in ["icon.json"] + ["Assets/" + layer for layer in layers]:
         items[f"Nearwing.icon/{item}"] = (source / item).read_bytes()
     groups = json.loads(items["Nearwing.icon/icon.json"])["groups"]
-    if [[layer["image-name"] for layer in group["layers"]] for group in groups] != [[x] for x in layers]:
+    if [[layer["image-name"] for layer in group["layers"]] for group in groups] != stacks:
         raise ValueError("Unexpected Icon Composer layer order")
     arrows = ET.fromstring(items["Nearwing.icon/Assets/Exchange.svg"]).find(".//{*}path").get("d")
     if arrows.count("M") != 2 or any(arrows.encode() not in items["Nearwing-Mark" + v + ".svg"]

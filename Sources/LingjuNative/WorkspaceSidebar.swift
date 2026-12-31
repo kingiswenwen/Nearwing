@@ -43,19 +43,24 @@ import AppKit
         toolbarDefaultItemIdentifiers(toolbar) + [Self.address, Self.permissions, Self.help, Self.preferences]
     }
 
-    func updateToolbar(in window: NSWindow, page: WorkspacePage, mode: WorkspaceIntent) {
+    func updateToolbar(in window: NSWindow, mode: WorkspaceIntent, preset: String) {
         guard let toolbar = window.toolbar else { return }
-        // Keep alternate routes available without duplicating the visible actions.
-        let commands: [NSToolbarItem.Identifier] = switch mode {
-        case .desktop: [Self.help, Self.preferences]
-        case .setup where page == .desktop: [Self.help, Self.permissions, Self.preferences]
-        case .permissions: [Self.address, Self.preferences]
-        default: [Self.address, Self.permissions, Self.preferences]
-        }
+        // Keep help and settings anchored. Only the first command changes
+        // when the connection bar already presents the permissions action.
+        let commands: [NSToolbarItem.Identifier] = [
+            mode == .permissions || mode == .network ? Self.address : Self.permissions,
+            Self.help, Self.preferences,
+        ]
         let fixed = toolbarDefaultItemIdentifiers(toolbar).count
-        guard toolbar.items.dropFirst(fixed).map(\.itemIdentifier) != commands else { return }
-        while toolbar.items.count > fixed { toolbar.removeItem(at: fixed) }
-        for id in commands { toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count) }
+        if toolbar.items.dropFirst(fixed).map(\.itemIdentifier) != commands {
+            while toolbar.items.count > fixed { toolbar.removeItem(at: fixed) }
+            for id in commands { toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count) }
+        }
+        if let item = toolbar.items.first(where: { $0.itemIdentifier == Self.permissions }) {
+            item.title = "权限 · " + preset
+            item.label = item.title
+            item.toolTip = "访问权限，当前为" + preset + "。更改后保存才生效。"
+        }
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
@@ -65,7 +70,7 @@ import AppKit
         case Self.address: command = ("按地址连接", "link", #selector(HomeWindowController.showDirect), "按地址连接  ⌘J")
         case Self.permissions: command = ("访问权限", "hand.raised", #selector(HomeWindowController.showPermissions), "设置向对方请求的权限")
         case Self.preferences: command = ("设置", "gearshape", #selector(HomeWindowController.openSettings), "设置  ⌘,")
-        case Self.help: command = ("连接帮助", "questionmark.circle", #selector(HomeWindowController.showHelp), "查看两台 Mac 的连接步骤")
+        case Self.help: command = ("帮助", "questionmark.circle", #selector(HomeWindowController.showHelp), "查看两台 Mac 的连接步骤")
         default: return nil
         }
         let item = NSToolbarItem(itemIdentifier: id)

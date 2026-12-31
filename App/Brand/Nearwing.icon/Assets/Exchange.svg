@@ -1,4 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<defs><linearGradient id="exchange" x1="0.3" y1="0.1" x2="0.7" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.5" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E1F4FF"/></linearGradient></defs>
-<path d="M250 319H411L385 295Q363 273 384 252Q404 231 427 249L534 331Q560 351 534 371L427 450Q402 469 383 449Q365 429 384 408L407 386H339Q265 386 237 342Q222 319 250 319ZM785 646H624L650 670Q672 692 651 713Q631 734 608 716L501 634Q475 614 501 594L608 515Q633 496 652 516Q670 536 651 557L628 579H696Q770 579 798 623Q813 646 785 646Z" fill="url(#exchange)"/>
+<defs>
+  <linearGradient id="exchange" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF"/>
+    <stop offset="0.5" stop-color="#FFFFFF"/>
+    <stop offset="0.86" stop-color="#EAFEFF"/>
+    <stop offset="1" stop-color="#CEEAFF"/>
+  </linearGradient>
+</defs>
+<path d="M237 311H384L361 289Q341 269 360 250Q379 231 400 247L498 322Q522 340 498 358L400 431Q379 447 360 428Q341 409 361 389L384 369H318Q253 369 227 332Q212 311 237 311ZM779 626H632L655 648Q675 668 656 687Q637 706 616 690L518 615Q494 597 518 579L616 506Q637 490 656 509Q675 528 655 548L632 568H698Q763 568 789 605Q804 626 779 626Z" fill="url(#exchange)"/>
 </svg>

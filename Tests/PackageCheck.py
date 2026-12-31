@@ -29,12 +29,12 @@ def check_product_identity(metadata, bundle_name):
             and metadata.get("CFBundleDisplayName") == full, "unexpected bundle or display name")
 
 
-def check_icons(resources, development, build=Path(".build")):
+def check_icons(resources, build=Path(".build")):
     # Finder and the Dock may select different representations of the app icon.
-    expected = build / ("development/Resources" if development else "Nearwing.bundle/Contents/Resources")
+    expected = build / "Nearwing.bundle/Contents/Resources"
     for icon in ("Assets.car", "Nearwing.icns"):
         require((resources / icon).read_bytes() == (expected / icon).read_bytes(),
-                "wrong icon for distribution channel")
+                "icon differs from the shared Icon Composer catalog")
 
 
 def check_release_signature(executable):
@@ -73,7 +73,7 @@ def verify(bundle):
     development = metadata.get("NearwingDevelopment", False)
     updating = has_updates(metadata)
     require(updating == bool(links) == (root / "Frameworks").is_dir(), "wrong updater layout")
-    check_icons(root / "Resources", development)
+    check_icons(root / "Resources")
     require(types[0]["UTTypeDescription"] == docs[0]["CFBundleTypeName"] ==
             "邻翼远程 Nearwing 服务器配置", "inconsistent document branding")
     require("邻翼远程" in metadata.get("NSScreenCaptureUsageDescription", ""),

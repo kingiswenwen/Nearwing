@@ -158,10 +158,13 @@ extension DevicePresence {
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet { if backgroundStyle != oldValue { updateColors() } }
     }
-    var isRecipient = false {
+    var singleDevice = false {
         didSet {
-            open.isHidden = isRecipient
-            recent.isHidden = isRecipient
+            guard oldValue != singleDevice else { return }
+            status.isHidden = singleDevice
+            pairing.isHidden = singleDevice
+            alias.font = .systemFont(ofSize: singleDevice ? 16 : 13, weight: .semibold)
+            number.font = .monospacedDigitSystemFont(ofSize: singleDevice ? 13 : 11.5, weight: .regular)
             needsLayout = true
         }
     }
@@ -186,10 +189,10 @@ extension DevicePresence {
         alias.toolTip = device.alias
         number.stringValue = Device.prettyID(device.id)
         number.toolTip = number.stringValue
-        status.stringValue = isRecipient && presence == .unknown ? "在线未知" : presence.label
+        status.stringValue = presence.label
         status.setAccessibilityLabel("在线状态，" + presence.label)
         WorkspaceStyle.help(status, presence.help)
-        pairing.stringValue = isRecipient && pair == .unknown ? "配对待查" : pair.label
+        pairing.stringValue = pair.label
         pairing.setAccessibilityLabel("设备配对，" + pair.label)
         WorkspaceStyle.help(pairing, pair.help)
         if let last {
@@ -203,6 +206,8 @@ extension DevicePresence {
             recent.toolTip = "本次运行中尚未成功连接"
         }
         recent.setAccessibilityLabel("最近连接，" + (recent.toolTip ?? ""))
+        recent.isHidden = singleDevice && last == nil
+        if singleDevice && last != nil { recent.stringValue = "最近连接  " + recent.stringValue }
         open.rename(action)
         open.setAccessibilityLabel(action + " " + device.alias)
         more.setAccessibilityLabel("管理 " + device.alias)
@@ -214,7 +219,7 @@ extension DevicePresence {
         default: "连接这台设备。已配对时会按保存的访问偏好发起请求。"
         }
         WorkspaceStyle.help(open, instruction)
-        glyph.toolTip = isRecipient ? presence.label + " · " + pair.label : nil
+        glyph.toolTip = presence.label + " · " + pair.label
         updateColors()
         needsLayout = true
         needsDisplay = true
@@ -239,10 +244,12 @@ extension DevicePresence {
         ])
         // An emphasized row can tint a regular transparent bezel and its
         // label in the same colour. Give the action its own opaque surface.
-        open.bezelColor = selected ? .white : nil
-        if #available(macOS 26, *) { open.tintProminence = selected ? .primary : .none }
+        let buttonInk: NSColor = selected ? .black : singleDevice ? WorkspaceStyle.selectedText : normal
+        open.bezelColor = selected ? .white : singleDevice ? WorkspaceStyle.accent : nil
+        if #available(macOS 26, *) { open.tintProminence = selected || singleDevice ? .primary : .none }
         open.attributedTitle = NSAttributedString(string: open.title, attributes: [
-            .foregroundColor: selected ? NSColor.black : normal, .font: NSFont.systemFont(ofSize: 13, weight: .medium)
+            .foregroundColor: buttonInk,
+            .font: NSFont.systemFont(ofSize: 13, weight: .medium)
         ])
         let stateColor: NSColor = switch presence {
         case .online: WorkspaceStyle.positive
@@ -252,31 +259,42 @@ extension DevicePresence {
         }
         status.textColor = selected ? normal : stateColor
         pairing.textColor = selected ? normal : pair == .verified ? WorkspaceStyle.positive : pair == .local ? normal : secondary
-        glyph.image = WorkspaceStyle.icon("desktopcomputer", selected ? normal : WorkspaceStyle.actionText, size: 17)
+        glyph.image = WorkspaceStyle.icon("desktopcomputer", selected ? normal : WorkspaceStyle.actionText, size: singleDevice ? 25 : 17)
     }
 
     override func layout() {
         super.layout()
         let columns = DeviceColumns(width: bounds.width)
         let middle = bounds.midY
-        glyph.frame = NSRect(x: 16, y: middle - 10, width: 22, height: 20)
-        let labelWidth = max(0, (isRecipient ? bounds.width - 77 : columns.presence) - columns.name - 9)
-        let top = middle - (isRecipient ? 26 : 18)
-        alias.frame = NSRect(x: columns.name, y: top, width: labelWidth, height: 18)
-        number.frame = NSRect(x: columns.name, y: top + 19, width: labelWidth, height: 16)
-        if isRecipient {
-            status.frame = NSRect(x: columns.name, y: top + 36, width: 58, height: 17)
-            pairing.frame = NSRect(x: columns.name + 63, y: top + 36, width: 60, height: 17)
-        } else {
-            columns.position(status, pairing, recent, y: middle - 9)
+        if singleDevice {
+            let w = bounds.width
+            glyph.frame = NSRect(x: 23, y: middle - 14, width: 30, height: 28)
+            more.frame = NSRect(x: w - 86, y: middle - 17, width: 72, height: 34)
+            open.frame = NSRect(x: more.frame.minX - 98, y: middle - 17, width: 88, height: 34)
+            recent.frame = NSRect(x: open.frame.minX - 134, y: middle - 10, width: 119, height: 20)
+            let right = recent.isHidden ? open.frame.minX : recent.frame.minX
+            let width = max(0, right - 84)
+            alias.frame = NSRect(x: 70, y: middle - 22, width: width, height: 22)
+            number.frame = NSRect(x: 70, y: middle + 3, width: width, height: 18)
+            return
         }
-        // Keep the third line free even when the user always shows scroll bars.
-        more.frame = NSRect(x: bounds.width - 79, y: middle - (isRecipient ? 23 : 15), width: 69, height: 30)
+        glyph.frame = NSRect(x: 16, y: middle - 10, width: 22, height: 20)
+        let labelWidth = max(0, columns.presence - columns.name - 9)
+        alias.frame = NSRect(x: columns.name, y: middle - 18, width: labelWidth, height: 18)
+        number.frame = NSRect(x: columns.name, y: middle + 1, width: labelWidth, height: 16)
+        columns.position(status, pairing, recent, y: middle - 9)
+        more.frame = NSRect(x: bounds.width - 79, y: middle - 15, width: 69, height: 30)
         open.frame = NSRect(x: columns.actions, y: middle - 14, width: 64, height: 28)
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        if singleDevice {
+            let color = backgroundStyle == .emphasized ? WorkspaceStyle.selectedText : WorkspaceStyle.accent
+            WorkspaceStyle.box(NSRect(x: 16, y: bounds.midY - 22, width: 44, height: 44),
+                               12, color.withAlphaComponent(0.11))
+            return
+        }
         WorkspaceStyle.edge.setFill()
         NSRect(x: 14, y: 0, width: max(0, bounds.width - 28), height: 0.5).fill()
     }

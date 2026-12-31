@@ -2,7 +2,7 @@
 
 用一台 Mac 查看或操作另一台已获授权的 Mac。可以按地址直连，也可以通过自选的 RustDesk 服务器按设备 ID 连接。支持收藏设备、切换屏幕、收发文本、单文件传输和共享系统声音。
 
-**0.18.0 · 构建 68**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
+**0.18.0 · 构建 69**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
@@ -23,7 +23,7 @@
 
 - 选择「设置 → 通用 → 自动更新」。开启后，在已配置 ID 服务器的情况下，应用首次启动检查更新，之后运行期间约每 6 小时检查一次。清空服务器配置或关闭开关会停止后续自动检查。未配置时保持后台离线。已经验证并准备安装的更新仍会在退出时安装。
 - 更新清单由软件发布者签名。邻翼在后台下载并验证新版本，正常退出时安装，下次打开使用新版。正在使用远程桌面、收发文件、开启被控或有未保存设置时，更新程序不会主动重启应用。一直保持运行的 Mac 需要等到方便时正常退出。macOS 如需授权，按系统提示确认。
-- 正式版也可以从「邻翼远程 → 检查更新…」主动检查。在更新提示中单独关闭自动下载后，邻翼只会检查和提醒。要恢复下载，可在「通用」关闭自动更新并保存，再开启并保存。临时签名的源码自编包和带编号的私测包没有正式更新渠道，会保留更新偏好并在设置中说明原因。
+- 正式版也可以从「邻翼远程 → 检查更新…」主动检查。在更新提示中单独关闭自动下载后，邻翼只会检查和提醒。要恢复下载，可在「通用」关闭自动更新并保存，再开启并保存。临时签名的源码自编包和名称带构建号的私测包没有正式更新渠道，会保留更新偏好并在设置中说明原因。
 
 **全新安装默认离线，被控关闭。** 应用不预置服务器地址、设备身份或访问密码。清空服务器配置后，按 ID 连接会停用。手动直连和本机预览仍可使用。
 
@@ -80,21 +80,23 @@
 
 ### 收藏与连接状态
 
+只有一台设备或只匹配到一个搜索结果时，在线状态和配对说明会紧跟在设备名下方。多台设备按列显示，方便比较。
+
 按 **⌘3** 查看「我的设备」，按 **⌘N** 添加设备，填好名称和设备 ID 后才能保存。按 **⌘F** 搜索名称或 ID。点「连接」打开验证流程。配对快连使用保存的权限偏好。要单独调整这次请求，从「管理」选「连接桌面…」。
 
-- **在线状态** 来自连接结果。获准的会话显示「在线」，明确收到离线回复才显示「上次离线」。没有可靠结果时显示「未知」，不会在后台探测收藏。
-- **设备配对** 中的「有密钥」表示本机有配对记录。只有对方在当前会话确认了配对签名，才显示「已验证」。
+- **在线状态** 来自连接结果。获准的会话显示「在线」，明确收到离线回复才显示「上次离线」。没有可靠结果时显示「未确认」或「未知」，不会在后台探测收藏。
+- **设备配对** 中的「本机有记录」和列表里的「有密钥」都表示本机保留了配对密钥。只有对方在当前会话确认了配对签名，才显示「已验证」。
 - **最近连接** 只显示本次启动后成功收到画面或文件列表的时间。退出应用、切换服务器或移除对应收藏后清除。
 
 从「管理」选择「移除收藏…」需要主窗口在前台。如果按钮不可用，请先关闭主窗口上的对话框，再切回主窗口重开菜单。弹出移除确认框后，按回车或 Esc 都会保留收藏。
 
 ### 单文件传输
 
-按 **⌘2**，在左侧选择收藏，或在右侧输入对方 ID，点「请求传输」。等对方确认方向后，发送方选择文件，接收方选择保存位置。同一设备不能同时连接桌面和文件。已存在的同名文件不会被覆盖。
+按 **⌘2**，在顶部输入对方 ID，或选中下方设备填入 ID，再点「请求传输」。也可以直接点设备行的「收发」打开确认框。等对方确认方向后，发送方选择文件，接收方选择保存位置。同一设备不能同时连接桌面和文件。已存在的同名文件不会被覆盖。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/transfer-dark.png">
-  <img alt="文件页左侧选择设备，右侧发起请求或设置文件接收" src="docs/images/transfer.png" width="904">
+  <img alt="文件页顶部按 ID 请求传输或设置接收，下方可选收藏的设备" src="docs/images/transfer.png" width="904">
 </picture>
 
 ### 会话中常用的操作
@@ -129,10 +131,10 @@ make check transport-test bridge-test package
 
 构建产物在 `dist/release/`，包括 `Nearwing.app`、arm64 ZIP 和对应的 `.sha256` 文件。应用图标不显示构建号。默认使用本机临时签名，打包不会安装应用、上传文件或完成公证。可在归档所在目录核对当前构建的校验值。
 
-需要带构建号的图标时，显式使用 `make NEARWING_CHANNEL=development package`。开发包位于 `dist/`，供开发者辨认测试版本。两种通道的归档文件名相同，请按输出目录区分。
+需要在应用名称中显示构建号时，显式使用 `make NEARWING_CHANNEL=development package`。开发包位于 `dist/`，与正式版使用同一套无角标图标。两种通道的归档文件名相同，请按输出目录区分。
 
 ```sh
-shasum -a 256 -c Nearwing-0.18.0-build68-macOS-arm64.zip.sha256
+shasum -a 256 -c Nearwing-0.18.0-build69-macOS-arm64.zip.sha256
 ```
 
 | 命令 | 用途 |
@@ -152,7 +154,7 @@ shasum -a 256 -c Nearwing-0.18.0-build68-macOS-arm64.zip.sha256
 2. 递增 `App/Info.plist` 的 `CFBundleVersion`，保留原应用名和标识。在发布机执行 `make package NEARWING_SIGN_IDENTITY="Developer ID Application: …"`。这种构建自动链接 Sparkle、嵌入更新公钥并启用签名清单。应用中不包含发布私钥。
 3. 按 [Apple 公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)提交已签名的 ZIP，通过后执行 `xcrun stapler staple dist/release/Nearwing.app`。使用 `python3 -B Tests/BundleArchive.py dist/release/Nearwing.app` 将带公证票据的应用重新归档。此时不要重新编译或签名应用。
 4. 执行 `make update-feed`。脚本会核验应用、签名、公证和 ZIP 一致性，在发布机上使用钥匙串签署并验证清单与安装包，生成 `dist/release/appcast.xml`。该命令不会上传文件。
-5. 将最终 ZIP、对应的 `.sha256` 和 `appcast.xml` 一起放在同一个 GitHub Release，标签格式为 `v<版本>-build<构建号>`，例如 `v0.18.0-build68`。确认附件和对应源代码齐全后再设为最新正式版。客户端通过 [GitHub 最新发布附件](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)读取清单。使用其他仓库发布时，需要同步调整发布者的固定更新地址。
+5. 将最终 ZIP、对应的 `.sha256` 和 `appcast.xml` 一起放在同一个 GitHub Release，标签格式为 `v<版本>-build<构建号>`，例如 `v0.18.0-build69`。确认附件和对应源代码齐全后再设为最新正式版。客户端通过 [GitHub 最新发布附件](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)读取清单。使用其他仓库发布时，需要同步调整发布者的固定更新地址。
 
 自动安装使用 [Sparkle 的后台更新机制](https://sparkle-project.org/documentation/customization/)，只接受绑定当前应用、具有有效签名且构建号更高的应用 ZIP。私测证书、临时密钥包和未公证的安装包都不能用于公开更新。
 

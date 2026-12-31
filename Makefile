@@ -63,8 +63,8 @@ memory: test release
 
 # Assemble outside dist. Publish a signed, verified build atomically so the
 # last working version is available throughout compilation and on failure.
-# Ordinary packages use the unnumbered artwork. Only a development build
-# or the explicit local delivery workflow should select the numbered app.
+# All channels share the same artwork. Identify private builds by name
+# and bundle metadata, with signing and delivery kept separate.
 NEARWING_PRIVATE_DEVELOPMENT ?= 0
 ifeq ($(NEARWING_PRIVATE_DEVELOPMENT),1)
 NEARWING_CHANNEL ?= development
@@ -79,15 +79,11 @@ BUILD_NUMBER := $(shell plutil -extract CFBundleVersion raw App/Info.plist)
 APP_VERSION := $(shell plutil -extract CFBundleShortVersionString raw App/Info.plist)
 ifeq ($(NEARWING_CHANNEL),development)
 APP_NAME := Nearwing-B$(BUILD_NUMBER)-$(APP_VERSION).app
-APP_RESOURCES := .build/development/Resources
 APP_METADATA := .build/development/Info.plist
-APP_IDENTITY := .build/development.ready
 DIST_ROOT := dist
 else ifeq ($(NEARWING_CHANNEL),release)
 APP_NAME := Nearwing.app
-APP_RESOURCES := .build/Nearwing.bundle/Contents/Resources
 APP_METADATA := App/Info.plist
-APP_IDENTITY := .build/nearwing-icon.ready
 DIST_ROOT := dist/release
 else
 $(error NEARWING_CHANNEL must be development or release)
@@ -172,15 +168,8 @@ BRAND := .build/Nearwing-Brand
 	xcrun swift -swift-version 6 -warnings-as-errors App/BuildIcon.swift "$(CURDIR)/$(ICON_BUNDLE)" "$(CURDIR)/App/Brand" "$(CURDIR)/$(BRAND)"
 	touch $@
 
-# Compile both the legacy ICNS and modern Assets.car from the numbered layer.
-.build/development.ready: .build/nearwing-icon.ready App/BuildDevelopment.swift App/Info.plist Makefile
-	mkdir -p .build/development/Resources
-	xcrun swift -swift-version 6 -warnings-as-errors App/BuildDevelopment.swift "$(CURDIR)/.build/development"
-	xcrun actool --compile .build/development/Resources --platform macosx --target-device mac --app-icon Nearwing --minimum-deployment-target $(MACOSX_DEPLOYMENT_TARGET) --output-partial-info-plist .build/development/icon-info.plist --output-format human-readable-text --warnings --errors .build/development/Nearwing.icon
-	test "$$(plutil -extract CFBundleIconName raw .build/development/icon-info.plist)" = Nearwing
-	! cmp -s .build/development/Resources/Nearwing.icns $(ICON_ASSETS)/Nearwing.icns
-	! cmp -s .build/development/Resources/Assets.car $(ICON_ASSETS)/Assets.car
-	touch $@
+.build/development/Info.plist: App/BuildDevelopment.swift App/Info.plist Makefile
+	xcrun swift -swift-version 6 -warnings-as-errors App/BuildDevelopment.swift "$(CURDIR)/$(@D)"
 
 .PHONY: brand
 brand: .build/nearwing-icon.ready
@@ -228,7 +217,7 @@ transport: $(SDK)/.prepared
 	cd $(SDK) && RUSTFLAGS="--remap-path-prefix=$(HOME)=/source" $(CARGO) build --locked --release --bin lingju-transport
 	! strings $(SDK)/target/release/lingju-transport | grep -Eiq 'rs-ny\.rustdesk\.com|stun:stun\.|\.nip\.io:|/Users/'
 
-app: release transport $(APP_IDENTITY)
+app: release transport .build/nearwing-icon.ready $(APP_METADATA)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	mkdir -p $(APP)/Contents/Helpers
 	cp $(SDK)/target/release/lingju-transport $(APP)/Contents/Helpers/
@@ -246,7 +235,7 @@ app: release transport $(APP_IDENTITY)
 	cp $(AOM_ROOT)/PATENTS $(APP)/Contents/Resources/PATENTS-libaom
 	cp .build/yuv/LICENSE $(APP)/Contents/Resources/LICENSE-libyuv
 	cp .build/yuv/PATENTS $(APP)/Contents/Resources/PATENTS-libyuv
-	cp $(APP_RESOURCES)/Nearwing.icns $(APP_RESOURCES)/Assets.car App/Brand/Nearwing-Wordmark.svg $(APP)/Contents/Resources/
+	cp $(ICON_ASSETS)/Nearwing.icns $(ICON_ASSETS)/Assets.car App/Brand/Nearwing-Wordmark.svg $(APP)/Contents/Resources/
 	cp $(BRAND)/Nearwing-Mark-Ink.svg $(APP)/Contents/Resources/Nearwing-Status.svg
 	cp Sources/LingjuNative/Resources/Defaults.json Sources/LingjuNative/Resources/HostDefaults.json Sources/LingjuNative/Resources/PeerDefaults.json Core/vendor/rustdesk/LICENCE $(APP)/Contents/Resources/
 ifneq ($(UPDATE_TEST),)

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="desktopscreen" x1="0.15" y1="0.15" x2="0.9" y2="0.8">
+    <stop offset="0" stop-color="#17F4BB"/>
+    <stop offset="0.36" stop-color="#01DEC1"/>
+    <stop offset="0.72" stop-color="#009CA9"/>
+    <stop offset="1" stop-color="#005B83"/>
+  </linearGradient>
+</defs>
+<path d="M614 207Q684 207 684 278V493Q684 566 615 566H211Q140 566 140 496V278Q140 207 211 207Z" fill="url(#desktopscreen)"/>
+</svg>
