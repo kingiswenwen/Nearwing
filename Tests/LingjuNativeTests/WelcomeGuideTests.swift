@@ -64,6 +64,7 @@ struct WelcomeGuideTests {
                     .filter { !$0.isHidden && $0.title != "跳过" }.sorted { $0.tag < $1.tag }
                 #expect(actions.map(\.title) == destinations.map(\.title))
                 #expect(actions.filter { $0.kind == .primary }.count == 1)
+                #expect(actions.allSatisfy { $0.frame.height == WorkspaceStyle.actionHeight })
                 #expect(!closed && opened.isEmpty)
                 let action = try #require(actions.first { $0.tag == row })
                 action.performClick(nil)
@@ -81,6 +82,7 @@ struct WelcomeGuideTests {
         let root = try #require(window.contentView)
         #expect(root.bounds.width <= 640 && root.bounds.height <= 440)
         let topics = try #require(root.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        #expect(topics.segmentStyle == .rounded && topics.segmentDistribution == .fillEqually)
         for mode in [NSAppearance.Name.aqua, .darkAqua] {
             window.appearance = NSAppearance(named: mode)
             var headings = Set<String>()
@@ -88,6 +90,7 @@ struct WelcomeGuideTests {
             for index in 0..<topics.segmentCount {
                 topics.selectedSegment = index
                 #expect(topics.sendAction(topics.action, to: topics.target))
+                #expect(topics.selectedSegment == index)
                 #expect(topics.toolTip(forSegment: index)?.isEmpty == false)
                 root.layoutSubtreeIfNeeded()
                 let elements = root.subviews.compactMap { $0 as? NSControl }.filter { !$0.isHidden }

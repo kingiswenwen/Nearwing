@@ -136,13 +136,17 @@ extension HostReadinessTests {
         panel.render(report)
         #expect(panel.displayedHistory == nil)
         panel.switchHistory()
+        let buttons = try #require(panel.window?.contentView).hostFormItems.compactMap { $0 as? NSButton }
+        let clear = try #require(buttons.first { $0.title == "清空记录" })
+        #expect(clear.hasDestructiveAction && clear.isEnabled && clear.bezelColor == WorkspaceStyle.danger)
         #expect(panel.displayedHistory?.contains("暂缓接听") == true)
         #expect(log.entries.count == 1 && panel.window?.isVisible == false)
         log.record(.offline)
         panel.render(report)
         #expect(panel.displayedHistory?.contains("注册暂不可用") == true)
-        panel.clearHistory()
+        clear.performClick(nil)
         #expect(log.entries.isEmpty && panel.displayedHistory?.contains("暂无记录") == true)
+        #expect(!clear.isEnabled && clear.bezelColor == nil)
         panel.switchHistory()
         #expect(panel.displayedHistory == nil && panel.summary == report.summary)
     }

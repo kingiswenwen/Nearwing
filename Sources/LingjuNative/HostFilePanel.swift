@@ -12,9 +12,9 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let icon = NSImageView()
     private let bar = NSProgressIndicator()
-    private let cancel = WorkspaceButton("拒绝", kind: .danger)
-    private let send = NSButton(title: "选择文件发送…", target: nil, action: nil)
-    private let receive = NSButton(title: "同意接收…", target: nil, action: nil)
+    private let cancel = WorkspaceButton("拒绝", symbol: "xmark.circle", kind: .danger)
+    private let send = WorkspaceButton("选择文件发送…", kind: .secondary)
+    private let receive = WorkspaceButton("允许发来一个文件", kind: .secondary)
     private var picker: NSOpenPanel?
     private var confirmation: NSAlert?
     private var secondsLeft = 60
@@ -33,7 +33,7 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
         subtitle.textColor = .secondaryLabelColor
         detail.font = .systemFont(ofSize: 13)
         for field in [headline, subtitle, detail] { field.lineBreakMode = .byCharWrapping }
-        icon.image = WorkspaceStyle.icon("arrow.up.arrow.down", .controlAccentColor, size: 28)
+        icon.image = WorkspaceStyle.icon("arrow.up.arrow.down", WorkspaceStyle.accent, size: 28)
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.setAccessibilityElement(false)
         divider.boxType = .separator
@@ -44,19 +44,16 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
         bar.maxValue = 1
         bar.frame = .init(x: 24, y: 82, width: SharingPanel.width - 48, height: 12)
         bar.isHidden = true
+        cancel.controlSize = .large
         for (button, selector) in [
             (cancel, #selector(end)), (send, #selector(chooseFile)), (receive, #selector(chooseFolder))
         ] {
-            button.bezelStyle = .rounded
-            button.controlSize = .large
             button.target = self
             button.action = selector
         }
-        cancel.hasDestructiveAction = true
-        cancel.contentTintColor = WorkspaceStyle.danger
         cancel.keyEquivalent = "\u{1b}"
-        cancel.frame = .init(x: 18, y: 14, width: 110, height: 40)
-        send.frame = .init(x: 324, y: 14, width: 166, height: 40)
+        cancel.frame = SharingPanel.actionFrame(x: 18, width: 110)
+        send.frame = SharingPanel.actionFrame(x: 324, width: 166)
         WorkspaceStyle.help(send, "从本机选一个文件，核对后再发给对方。对方看不到你的文件夹。")
         for v: NSView in [icon, headline, subtitle, detail, bar, divider, send, receive, cancel] { root.addSubview(v) }
     }
@@ -103,9 +100,10 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
         subtitle.stringValue = "已加密 · \(route) · 设备名由对方填写"
         send.isHidden = state.stage != .requested
         receive.isHidden = state.stage != .requested && state.stage != .destination
-        receive.title = state.stage == .requested ? "允许发来一个文件" : "选择保存位置…"
-        receive.frame = .init(x: state.stage == .requested ? 150 : 324, y: 14, width: 166, height: 40)
         if needsLayout {
+            receive.rename(state.stage == .requested ? "允许发来一个文件" : "选择保存位置…")
+            WorkspaceStyle.apply(state.stage == .destination ? .primary : .secondary, to: receive)
+            receive.frame = SharingPanel.actionFrame(x: state.stage == .requested ? 150 : 324, width: 166)
             WorkspaceStyle.help(receive, state.stage == .requested
                 ? "允许对方发来一个文件。看到文件名和大小后，再选保存位置。不了解来源时建议拒绝。"
                 : "选择本机文件夹后开始接收，不覆盖同名文件。取消选择后还可以重选。")

@@ -11,7 +11,7 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
     var result: String { summary.stringValue }
     var onClose: (() -> Void)?
     var onRecheck: (() -> Void)?
-    private let retry = NSButton(title: "重新检查", target: nil, action: nil)
+    private let retry = WorkspaceButton("重新检查", symbol: "arrow.clockwise", kind: .primary)
 
     init() {
         let panel = NSWindow(
@@ -27,7 +27,7 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
         panel.center()
         guard let base = panel.contentView else { return }
         let icon = NSImageView(frame: NSRect(x: 24, y: 283, width: 32, height: 30))
-        icon.image = WorkspaceStyle.icon("network", .controlAccentColor, size: 24)
+        icon.image = WorkspaceStyle.icon("network", WorkspaceStyle.accent, size: 24)
         icon.setAccessibilityElement(false)
         let heading = WorkspaceStyle.text("直连条件", 22, .semibold)
         heading.frame = NSRect(x: 64, y: 282, width: 376, height: 32)
@@ -49,18 +49,13 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
         note.frame = NSRect(x: 26, y: 68, width: 484, height: 46)
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 12)
-        let close = NSButton(title: "关闭", target: self, action: #selector(dismissPanel))
-        close.frame = NSRect(x: 20, y: 14, width: 96, height: 40)
-        close.controlSize = .large
+        let close = WorkspaceButton("关闭", kind: .secondary, target: self, action: #selector(dismissPanel))
+        close.frame = NSRect(x: 24, y: 14, width: 96, height: WorkspaceStyle.actionHeight)
         WorkspaceStyle.help(close, "关闭窗口，尚未返回的检查结果会被忽略。不会更改网络设置。")
         close.setAccessibilityIdentifier("network-dismiss")
-        retry.frame = NSRect(x: 364, y: 14, width: 152, height: 40)
-        retry.controlSize = .large
-        retry.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
-        retry.imagePosition = .imageLeading
+        retry.frame = NSRect(x: 360, y: 14, width: 152, height: WorkspaceStyle.actionHeight)
         retry.identifier = NSUserInterfaceItemIdentifier("network-recheck")
         retry.setAccessibilityIdentifier("network-recheck")
-        retry.bezelStyle = .rounded
         retry.target = self
         retry.action = #selector(recheck)
         retry.keyEquivalent = "\r"

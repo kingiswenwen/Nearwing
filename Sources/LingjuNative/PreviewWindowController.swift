@@ -56,16 +56,16 @@ final class PreviewWindowController: NSWindowController, NSWindowDelegate {
     private let sizeChoice = NSPopUpButton()
     private let codecChoice = NSPopUpButton()
     private let frameChoice = NSPopUpButton()
-    private let start = NSButton(title: "测试图", target: nil, action: nil)
-    private let choose = NSButton(title: "选择窗口…", target: nil, action: nil)
-    private let halt = NSButton(title: "停止", target: nil, action: nil)
+    private let start = WorkspaceButton("测试图", symbol: "play.rectangle", kind: .primary)
+    private let choose = WorkspaceButton("选择窗口…", symbol: "macwindow", kind: .plain)
+    private let halt = WorkspaceButton("停止", symbol: "stop.fill", kind: .danger)
     private let info = NSTextField(labelWithString: "")
     private let note = NSTextField(wrappingLabelWithString: "")
     private let idleBackground = NSBox()
     private let idleSymbol = NSImageView()
     private let idleTitle = NSTextField(labelWithString: "")
     private let editor = NSTextField()
-    private let write = NSButton(title: "显示文字", target: nil, action: nil)
+    private let write = WorkspaceButton("显示文字", kind: .plain)
     private var board = CalibrationBoard()
     private var stream: (any PreviewSource)?
     private var media: LocalMedia?
@@ -141,17 +141,13 @@ final class PreviewWindowController: NSWindowController, NSWindowDelegate {
         WorkspaceStyle.help(codecChoice, "选择压缩画面的方式。建议先用 H.264，想比较速度再换 H.265。更改会重启测试图。")
         WorkspaceStyle.help(sizeChoice, "决定测试图的清晰度和窗口预览的最大尺寸。建议先试 720p，想看小字再换 1080p。更改会重启测试图。")
         WorkspaceStyle.help(frameChoice, "决定每秒尝试显示多少张图。一般用 30 帧，想看滚动效果可试 60 帧。更改会重启测试图。")
+        start.controlSize = .regular
         start.target = self
         start.action = #selector(startBoard)
         choose.target = self
         choose.action = #selector(selectWindow)
         halt.target = self
         halt.action = #selector(stop)
-        halt.hasDestructiveAction = true
-        halt.contentTintColor = WorkspaceStyle.danger
-        MediaToolbar.symbol("play.rectangle", on: start)
-        MediaToolbar.symbol("macwindow", on: choose)
-        MediaToolbar.symbol("stop.fill", on: halt)
         WorkspaceStyle.help(start, "推荐先用测试图。它只在本机生成，能试点按和输入，不会录屏。若正在预览窗口，会先停止该预览。")
         WorkspaceStyle.help(halt, "停止当前预览。测试图停止后可查看平均帧率和卡顿次数，窗口画面不会保存。")
         WorkspaceStyle.help(choose, "停止测试图，用系统选择器挑一个窗口。只在本机预览画面，不录声音、不保存、不上传。")
@@ -191,7 +187,7 @@ final class PreviewWindowController: NSWindowController, NSWindowDelegate {
         idleBackground.borderWidth = 0
         idleBackground.fillColor = WorkspaceStyle.surface
         idleBackground.setAccessibilityElement(false)
-        idleSymbol.image = WorkspaceStyle.icon("play.rectangle", .controlAccentColor, size: 44, weight: .regular)
+        idleSymbol.image = WorkspaceStyle.icon("play.rectangle", WorkspaceStyle.accent, size: 44, weight: .regular)
         idleSymbol.setAccessibilityElement(false)
         idleTitle.font = WorkspaceStyle.heading
         idleTitle.alignment = .center
@@ -202,9 +198,8 @@ final class PreviewWindowController: NSWindowController, NSWindowDelegate {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
-        MediaToolbar.group(start, choose, in: content)
         NSLayoutConstraint.activate([
-            controls.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 22),
+            controls.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
             controls.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
             controls.topAnchor.constraint(equalTo: content.topAnchor),
             controls.heightAnchor.constraint(equalToConstant: 54),

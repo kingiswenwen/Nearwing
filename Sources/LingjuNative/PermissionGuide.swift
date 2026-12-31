@@ -112,9 +112,6 @@ struct RunningCopy {
 
 @MainActor
 final class PermissionGuide: NSWindowController, NSWindowDelegate {
-    private final class DisplayList: NSView {
-        override var isFlipped: Bool { true }
-    }
     private let displays: @MainActor () -> [HostDisplay]
     private let query: @MainActor () async -> ScreenVerification.Result
     private let list = NSScrollView()
@@ -215,7 +212,7 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         screenButton.action = #selector(openScreenSettings)
         screenButton.setAccessibilityIdentifier("open-screen-settings")
         WorkspaceStyle.help(screenButton, "持续共享桌面才需要允许录屏。打开系统的录屏与系统录音页面，由你选择是否授权。")
-        form.put(screenButton, 497, 0, 159, 31)
+        form.putButton(screenButton, x: 497, centerY: 16, width: 159)
         form.put(WorkspaceStyle.card(), 24, 36, 632, 170)
         list.drawsBackground = false
         list.autohidesScrollers = true
@@ -231,25 +228,25 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         openHostButton.action = #selector(goToHost)
         openHostButton.setAccessibilityIdentifier("open-host-after-picking")
         WorkspaceStyle.help(openHostButton, "回到被控设置核对共享内容。仍需你确认开启后才能接听。")
-        form.put(openHostButton, 484, 161, 160, 34)
+        form.putButton(openHostButton, x: 484, centerY: 178, width: 160)
         pickScreen.target = self
         pickScreen.action = #selector(chooseForSession)
         pickScreen.setAccessibilityIdentifier("choose-session-display")
         pickScreen.keyEquivalent = "d"
         pickScreen.keyEquivalentModifierMask = [.command, .option]
-        form.put(pickScreen, 36, 161, 148, 34)
+        form.putButton(pickScreen, x: 36, centerY: 178, width: 148)
         pickerPanel.target = self
         pickerPanel.action = #selector(chooseForSession)
         pickerPanel.setAccessibilityIdentifier("choose-session-panel")
         WorkspaceStyle.help(pickerPanel, "如果系统选屏没反应，可从 macOS 共享面板选一块屏幕。先收起不想给对方看的内容。")
-        form.put(pickerPanel, 192, 161, 148, 34)
+        form.putButton(pickerPanel, x: 192, centerY: 178, width: 148)
         verifyScreen.target = self
         verifyScreen.action = #selector(checkScreenKit)
         verifyScreen.setAccessibilityIdentifier("verify-screen-kit")
         verifyScreen.keyEquivalent = "s"
         verifyScreen.keyEquivalentModifierMask = [.command, .option]
         WorkspaceStyle.help(verifyScreen, "向系统查询可共享的显示器，可能提示你授权。不会启动录屏或发送画面（⌥⌘S）。")
-        form.put(verifyScreen, 484, 161, 160, 34)
+        form.putButton(verifyScreen, x: 484, centerY: 178, width: 160)
 
         form.section("键盘与鼠标", "keyboard", 24, 220, 250)
         form.put(WorkspaceStyle.card(), 24, 252, 632, 124)
@@ -263,29 +260,29 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         sendButton.keyEquivalent = "k"
         sendButton.keyEquivalentModifierMask = [.command, .option]
         WorkspaceStyle.help(sendButton, "需要远程操作时，优先请求发送鼠标和键盘事件。关闭时对方无法远程操作，无需输入监控（⌥⌘K）。")
-        form.put(sendButton, 36, 332, 159, 34)
+        form.putButton(sendButton, x: 36, centerY: 349, width: 159)
         axButton.target = self
         axButton.action = #selector(askAX)
         axButton.setAccessibilityIdentifier("guide-request-all-ax")
         WorkspaceStyle.help(axButton, "建议保持关闭。只有确需控制整台 Mac 和所有应用时再申请，授权后仍需核对发送键鼠是否可用。")
-        form.put(axButton, 203, 332, 186, 34)
+        form.putButton(axButton, x: 203, centerY: 349, width: 186)
         let settings = NSButton(title: "打开辅助功能设置…", target: self, action: #selector(openInputSettings))
         settings.setAccessibilityIdentifier("open-input-settings")
         settings.keyEquivalent = "a"
         settings.keyEquivalentModifierMask = [.command, .option]
         WorkspaceStyle.help(settings, "前往系统设置核对当前应用的控制范围。建议只允许需要的应用，不自动更改开关（⌥⌘A）。")
-        form.put(settings, 440, 332, 204, 34)
+        form.putButton(settings, x: 440, centerY: 349, width: 204)
 
         form.section("当前运行的副本", "app.dashed", 24, 390, 246)
         let finder = NSButton(title: "在访达中显示", target: self, action: #selector(showCopy))
         finder.setAccessibilityIdentifier("reveal-running-copy")
         WorkspaceStyle.help(finder, "在访达中选中这次打开的应用，帮你核对系统授权时该选哪个副本。")
-        form.put(finder, 356, 386, 148, 31)
+        form.putButton(finder, x: 356, centerY: 402, width: 148)
         copyButton.target = self
         copyButton.action = #selector(copyRunningPath)
         copyButton.setAccessibilityIdentifier("copy-running-path")
         WorkspaceStyle.help(copyButton, "将当前应用的完整路径复制到本机剪贴板。路径可能包含你的用户名，建议不要转发。")
-        form.put(copyButton, 512, 386, 144, 31)
+        form.putButton(copyButton, x: 512, centerY: 402, width: 144)
         form.put(WorkspaceStyle.card(), 24, 422, 632, 138)
         path.isSelectable = true
         path.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
@@ -301,16 +298,16 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         form.put(scope, 40, 497, 600, 20)
         form.note("系统设置点 ＋ 后可用 ⇧⌘G 粘贴路径。无需输入监控。只将已退出的多余副本移到废纸篓，不要重置身份。", 40, 519, 600, height: 36)
 
-        let retry = NSButton(title: "重新检查", target: self, action: #selector(recheck))
+        let retry = WorkspaceButton("重新检查", kind: .secondary, target: self, action: #selector(recheck))
         retry.keyEquivalent = "r"
         retry.keyEquivalentModifierMask = .command
         retry.setAccessibilityIdentifier("permission-guide-refresh")
         WorkspaceStyle.help(retry, "重新读取这个副本的权限，不会申请新授权。改过系统设置后按 ⌘R 复查。")
-        bottom.put(retry, 20, 15, 128, 34)
-        let done = NSButton(title: "关闭", target: self, action: #selector(dismissPanel))
+        bottom.putAction(retry, x: 24, width: 128)
+        let done = WorkspaceButton("关闭", kind: .secondary, target: self, action: #selector(dismissPanel))
         done.keyEquivalent = "\u{1b}"
         WorkspaceStyle.help(done, "关闭此窗口。尚在进行的验证或选屏会取消，已获得的系统权限不变。")
-        bottom.put(done, 538, 15, 122, 34)
+        bottom.putAction(done, x: 534, width: 122)
         recheck()
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
@@ -325,17 +322,20 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
     private func displayButtons(enabled: Bool) {
         let screens = displays()
         if list.documentView == nil || screens != choices.map(\.screen) {
-            let doc = DisplayList(frame: NSRect(x: 0, y: 0, width: 588, height: max(64, screens.count * 32)))
+            let doc = HostForm(frame: NSRect(x: 0, y: 0, width: list.contentSize.width,
+                                             height: max(64, CGFloat(screens.count * 32))))
+            doc.autoresizingMask = .width
             choices = screens.enumerated().map { index, screen in
                 let pixels = "\(Int(screen.pixels.width)) × \(Int(screen.pixels.height))"
                 let title = "选择 \(index + 1) · \(screen.name)    \(pixels)"
                 let button = NSButton(title: title, target: self, action: #selector(chooseLocalDisplay))
-                button.frame = NSRect(x: 0, y: screens.count == 1 ? 16 : index * 32, width: 588, height: 32)
+                doc.putButton(button, x: 0, centerY: screens.count == 1 ? 32 : CGFloat(index * 32 + 16),
+                              width: doc.bounds.width)
+                button.autoresizingMask = .width
                 button.lineBreakMode = .byTruncatingMiddle
                 button.setAccessibilityIdentifier("choose-local-display-\(screen.id)")
                 button.setAccessibilityLabel(title)
                 WorkspaceStyle.help(button, "只选需要分享的屏幕。检查 \(screen.name) · \(pixels) 的录屏许可，不会自动开启被控。")
-                doc.addSubview(button)
                 return (screen, button)
             }
             if screens.isEmpty {
@@ -364,7 +364,7 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         copyButton.title = "复制当前路径"
         copyButton.isEnabled = !copy.url.pathComponents.contains("AppTranslocation")
         instances.stringValue = copy.guidance
-        instances.textColor = (copy.otherCount > 0 || copy.installedElsewhere > 0) ? .systemOrange : .secondaryLabelColor
+        instances.textColor = (copy.otherCount > 0 || copy.installedElsewhere > 0) ? WorkspaceStyle.caution : .secondaryLabelColor
         result.stringValue = report.summary
         advice.stringValue = report.nextStep + "\n" + report.explanation
         let general = generalTrust() ? "已信任（可能限部分 App）" : "未信任"

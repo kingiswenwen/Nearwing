@@ -1473,6 +1473,7 @@ extension HostLifecycleTests {
         let buttons = root.subviews.compactMap { $0 as? NSButton }
         let choose = try #require(buttons.first { $0.title == "随机" })
         let go = try #require(buttons.first { $0.title == "开启直连验证" })
+        #expect(go.bezelColor == WorkspaceStyle.accent && !go.hasDestructiveAction)
         let secrets = root.subviews.compactMap { $0 as? NSSecureTextField }
         try #require(secrets.count == 2)
         choose.performClick(nil)
@@ -1485,6 +1486,7 @@ extension HostLifecycleTests {
         #expect(!panel.pinVisible && secrets.allSatisfy { $0.stringValue.isEmpty })
         try r.feed.push(#"{"kind":"listening"}"#)
         try await r.wait { panel.pinVisible }
+        #expect(go.title == "停止直连" && go.bezelColor == WorkspaceStyle.danger && go.hasDestructiveAction)
         #expect(panel.statusText.contains("IPv4") && r.host.testingPeer && !panel.allowsInput)
         #expect(r.directStarts == 1 && r.starts == 0 && r.verified == 0 && displayReads == 0)
         #expect(root.subviews.allSatisfy { root.bounds.contains($0.frame) })
@@ -2436,6 +2438,13 @@ extension HostLifecycleTests {
         let scope = try #require(form.subviews.compactMap { $0 as? NSSegmentedControl }.first {
             $0.label(forSegment: 0)?.contains("局域网") == true
         })
+        for picker in form.subviews.compactMap({ $0 as? NSSegmentedControl }) {
+            #expect(picker.segmentStyle == .rounded && picker.segmentDistribution == .fillEqually)
+            #expect(picker.controlSize == .large)
+        }
+        for button in form.subviews.compactMap({ $0 as? NSButton }) where button.title.contains("私网连接信息") {
+            #expect(button.bezelStyle == .push && button.imageHugsTitle && button.image != nil)
+        }
         func inspect(_ view: NSView) throws {
             view.layoutSubtreeIfNeeded()
             let visible = view.subviews.compactMap { $0 as? NSControl }.filter { !$0.isHidden }
@@ -2469,6 +2478,11 @@ extension HostLifecycleTests {
                 try #require(scope.sendAction(scope.action, to: scope.target))
                 try inspect(form)
                 direct.selectHost(true)
+                let port = try #require(form.subviews.compactMap { $0 as? NSTextField }
+                    .first { !$0.isHidden && $0.placeholderString == "端口号" })
+                let random = try #require(form.subviews.compactMap { $0 as? NSButton }.first { $0.title == "随机" })
+                #expect(random.frame.midY == port.frame.midY && random.frame.maxX == scope.frame.maxX)
+                #expect(random.frame.minX - port.frame.maxX >= 8)
                 for state in [NSControl.StateValue.on, .off] {
                     pattern.state = state
                     try #require(pattern.sendAction(pattern.action, to: pattern.target))

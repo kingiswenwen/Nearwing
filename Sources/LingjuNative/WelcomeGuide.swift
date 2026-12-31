@@ -151,7 +151,8 @@ final class WelcomeGuide: NSWindowController, NSWindowDelegate {
             detail.textColor = .secondaryLabelColor
             detail.frame = NSRect(x: title.frame.minX, y: y + 9, width: title.frame.width, height: 37)
             let action = WorkspaceButton("", kind: index == 0 ? .primary : .link, target: self, action: #selector(navigate))
-            action.frame = NSRect(x: group.frame.maxX - 122, y: y + 23, width: 108, height: 36)
+            let actionY = y + (rowHeight - WorkspaceStyle.actionHeight) / 2
+            action.frame = NSRect(x: group.frame.maxX - 122, y: actionY, width: 108, height: WorkspaceStyle.actionHeight)
             action.tag = index
             [number, title, detail, action].forEach(root.addSubview)
             rows.append((title, detail, action))
@@ -162,7 +163,7 @@ final class WelcomeGuide: NSWindowController, NSWindowDelegate {
             }
         }
 
-        topics.segmentDistribution = .fillEqually
+        WorkspaceStyle.configure(topics)
         topics.controlSize = .large
         topics.target = self
         topics.action = #selector(jump)

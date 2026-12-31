@@ -54,6 +54,52 @@ struct TransferNotice: Decodable, Sendable {
     }
 }
 
+/// The default emphasized table style forces white text and symbols, even
+/// when the system accent is yellow. Match the foreground of the device list.
+@MainActor private final class TransferCell: NSTableCellView {
+    private let symbolColor: NSColor
+
+    init(_ title: String, item: TransferNotice.Item? = nil) {
+        symbolColor = item?.directory == true ? WorkspaceStyle.actionText : .secondaryLabelColor
+        super.init(frame: .zero)
+        let label = NSTextField(labelWithString: title)
+        textField = label
+        addSubview(label)
+        if let item {
+            label.lineBreakMode = .byTruncatingMiddle
+            label.toolTip = title
+            let icon = NSImageView()
+            icon.image = NSImage(systemSymbolName: item.directory ? "folder.fill" : "doc", accessibilityDescription: nil)
+            imageView = icon
+            addSubview(icon)
+        }
+        updateColors()
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { updateColors() }
+    }
+
+    private func updateColors() {
+        let selected = backgroundStyle == .emphasized
+        textField?.textColor = selected ? WorkspaceStyle.selectedText : (imageView == nil ? .secondaryLabelColor : .labelColor)
+        imageView?.cell?.backgroundStyle = .normal
+        imageView?.symbolConfiguration = .init(paletteColors: [selected ? WorkspaceStyle.selectedText : symbolColor])
+    }
+
+    override func layout() {
+        super.layout()
+        guard let textField else { return }
+        imageView?.frame = NSRect(x: 6, y: bounds.midY - 9, width: 18, height: 18)
+        let x: CGFloat = imageView == nil ? 0 : 32
+        let height = textField.intrinsicContentSize.height
+        textField.frame = textField.frame(forAlignmentRect: NSRect(
+            x: x, y: floor(bounds.midY - height / 2), width: max(0, bounds.width - x), height: height))
+    }
+}
+
 @MainActor
 final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTableViewDataSource,
     NSTableViewDelegate
@@ -83,13 +129,13 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
     private var problem: ConnectionProblem?
     private var registration: String?
     var onConnectionAction: ((ConnectionAction) -> Void)?
-    private let parent = NSButton(title: "上一级", target: nil, action: nil)
-    private let reload = NSButton(title: "刷新", target: nil, action: nil)
+    private let parent = WorkspaceButton("上一级", symbol: "chevron.up", kind: .secondary)
+    private let reload = WorkspaceButton("刷新", symbol: "arrow.clockwise", kind: .secondary)
     private let upload = WorkspaceButton("上传文件…", symbol: "arrow.up", kind: .primary)
-    private let download = WorkspaceButton("下载文件…", symbol: "arrow.down", kind: .primary)
-    private let cancel = NSButton(title: "取消传输", target: nil, action: nil)
-    private let reveal = NSButton(title: "在访达中显示", target: nil, action: nil)
-    private let disconnect = NSButton(title: "断开", target: nil, action: nil)
+    private let download = WorkspaceButton("下载文件…", symbol: "arrow.down", kind: .secondary)
+    private let cancel = WorkspaceButton("取消传输", kind: .secondary)
+    private let reveal = WorkspaceButton("在访达中显示", symbol: "magnifyingglass", kind: .secondary)
+    private let disconnect = WorkspaceButton("断开", kind: .danger)
     var onClose: (() -> Void)?
     var onAvailable: (() -> Void)?
     var onPresence: ((DevicePresence) -> Void)?
@@ -110,31 +156,22 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         panel.delegate = self
         panel.center()
         guard let root = panel.contentView else { return }
-        for (button, symbol, action, help) in [
-            (parent, "chevron.up", #selector(up), "回到上一级共享文件夹。到了最上层就不能再往上。"),
-            (reload, "arrow.clockwise", #selector(refresh), "重新读取对方共享的文件列表，不会传输文件。"),
-            (upload, "arrow.up", #selector(chooseSource), "从这台 Mac 选一个文件发给对方。核对文件名和大小后再发送。"),
-            (download, "arrow.down", #selector(chooseDestination), "选一个文件，再选本机保存位置。不会覆盖同名文件。"),
-            (cancel, "", #selector(cancelJob), "停止这次传输。单文件授权也会结束，重试需重新申请。"),
-            (disconnect, "", #selector(disconnectSession), "断开文件连接。文件还没传完时会先请你确认。"),
-            (reveal, "magnifyingglass", #selector(revealDownload), "在访达里选中刚下载的文件，不会打开文件。")
+        disconnect.controlSize = .large
+        for (button, action, help) in [
+            (parent, #selector(up), "回到上一级共享文件夹。到了最上层就不能再往上。"),
+            (reload, #selector(refresh), "重新读取对方共享的文件列表，不会传输文件。"),
+            (upload, #selector(chooseSource), "从这台 Mac 选一个文件发给对方。核对文件名和大小后再发送。"),
+            (download, #selector(chooseDestination), "选一个文件，再选本机保存位置。不会覆盖同名文件。"),
+            (cancel, #selector(cancelJob), "停止这次传输。单文件授权也会结束，重试需重新申请。"),
+            (disconnect, #selector(disconnectSession), "断开文件连接。文件还没传完时会先请你确认。"),
+            (reveal, #selector(revealDownload), "在访达里选中刚下载的文件，不会打开文件。")
         ] {
             button.target = self
             button.action = action
-            button.controlSize = .large
+            button.heightAnchor.constraint(equalToConstant: WorkspaceStyle.actionHeight).isActive = true
             WorkspaceStyle.help(button, help)
-            if !symbol.isEmpty && !(button is WorkspaceButton) {
-                button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-                button.imagePosition = .imageLeading
-                if #available(macOS 26, *) { button.bezelStyle = .glass }
-            }
         }
-        for button in [parent, reload] {
-            button.setAccessibilityLabel(button.title)
-            button.imagePosition = .imageOnly
-        }
-        disconnect.contentTintColor = WorkspaceStyle.danger
-        cancel.contentTintColor = WorkspaceStyle.danger
+        for button in [parent, reload] { button.imagePosition = .imageOnly }
         title.font = WorkspaceStyle.heading
         title.lineBreakMode = .byTruncatingMiddle
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -145,10 +182,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         scroll.hasVerticalScroller = true
         scroll.borderType = .noBorder
         scroll.backgroundColor = WorkspaceStyle.surface
-        scroll.wantsLayer = true
-        scroll.layer?.cornerRadius = WorkspaceStyle.cardRadius
-        scroll.layer?.cornerCurve = .continuous
-        scroll.layer?.masksToBounds = true
+        roundContent(scroll)
         let name = NSTableColumn(identifier: .init("name"))
         name.title = "远端文件"
         name.minWidth = 160
@@ -215,10 +249,17 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
             scroll.bottomAnchor.constraint(equalTo: progress.topAnchor, constant: -8),
             progress.bottomAnchor.constraint(equalTo: footer.topAnchor),
             footer.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            footer.heightAnchor.constraint(equalToConstant: 52)
+            footer.heightAnchor.constraint(equalToConstant: 64)
         ])
         showNotice("hourglass", "等待对方允许文件传输", "对方选择发送或接收后，你就可以传一个文件。")
         enableButtons()
+    }
+
+    private func roundContent(_ view: NSView) {
+        view.wantsLayer = true
+        view.layer?.cornerRadius = WorkspaceStyle.cardRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
     }
 
     private func hideNotice() {
@@ -227,7 +268,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
     }
 
     private func showNotice(_ symbol: String, _ heading: String, _ hint: String) {
-        emptyIcon.image = WorkspaceStyle.icon(symbol, .controlAccentColor, size: 32)
+        emptyIcon.image = WorkspaceStyle.icon(symbol, WorkspaceStyle.accent, size: 32)
         emptyTitle.stringValue = heading
         emptyHint.stringValue = hint
         for view: NSView in [emptyIcon, emptyTitle, emptyHint] { view.isHidden = false }
@@ -282,6 +323,11 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         reload.isEnabled = active && direction == nil
         upload.isEnabled = active && direction != .download
         download.isEnabled = active && direction != .upload && selected != nil
+        let preferDownload = direction == .download || selected != nil
+        if (download.kind == .primary) != preferDownload {
+            WorkspaceStyle.apply(preferDownload ? .primary : .secondary, to: download)
+            WorkspaceStyle.apply(preferDownload ? .secondary : .primary, to: upload)
+        }
         let folder = selected?.directory == true
         let action = folder ? "打开文件夹" : "下载文件…"
         if download.title != action {
@@ -297,27 +343,17 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
     }
     func numberOfRows(in tableView: NSTableView) -> Int { items.count }
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        WorkspaceSelectionRow()
+    }
     func tableViewSelectionDidChange(_ notification: Notification) { enableButtons() }
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         guard items.indices.contains(row) else { return nil }
         let item = items[row]
         if column?.identifier.rawValue == "size" {
-            let text = NSTextField(labelWithString: item.directory ? "—" : showSize(item.size))
-            text.textColor = .secondaryLabelColor
-            let group = NSStackView(views: [text, NSView()])
-            group.orientation = .horizontal
-            return group
+            return TransferCell(item.directory ? "—" : showSize(item.size))
         }
-        let icon = NSImageView()
-        icon.image = NSImage(
-            systemSymbolName: item.directory ? "folder.fill" : "doc", accessibilityDescription: nil)
-        icon.contentTintColor = item.directory ? .systemBlue : .secondaryLabelColor
-        let text = NSTextField(labelWithString: item.name)
-        text.lineBreakMode = .byTruncatingMiddle
-        text.toolTip = item.name
-        let group = NSStackView(views: [icon, text, NSView()])
-        group.orientation = .horizontal
-        return group
+        return TransferCell(item.name, item: item)
     }
 
     private func perform(_ action: FileOperation, index: Int? = nil, path: String? = nil) {
@@ -533,6 +569,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
             hideNotice()
             let notice = ConnectionProblem(error: error, registration: registration)
             notice.onChoose = onConnectionAction
+            roundContent(notice)
             problem?.removeFromSuperview()
             problem = notice
             notice.cover(scroll)
@@ -575,8 +612,9 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
             showNotice("link.badge.plus", "文件连接已结束", "需要传输文件时，请重新连接。")
         }
         direction = nil
-        disconnect.title = "关闭"
-        disconnect.contentTintColor = nil
+        disconnect.rename("关闭")
+        WorkspaceStyle.apply(.secondary, to: disconnect)
+        if receivedFile != nil { WorkspaceStyle.apply(.primary, to: reveal) }
         WorkspaceStyle.help(disconnect, "关闭这个窗口，已保存的文件不会被删除。")
         enableButtons()
         finish?(DevicePresence(after: error))

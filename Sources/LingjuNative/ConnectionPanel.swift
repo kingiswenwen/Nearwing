@@ -6,7 +6,7 @@ import AppKit
 final class ConnectionPanel: NSWindowController, NSWindowDelegate {
     private let subtitle = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
-    private let copyButton = NSButton(title: "复制诊断摘要", target: nil, action: nil)
+    private let copyButton = WorkspaceButton("复制诊断摘要", symbol: "doc.on.doc", kind: .primary)
     private var cards = [NSTextField]()
     private var values = [NSTextField]()
     private(set) var summary = ""
@@ -56,7 +56,7 @@ final class ConnectionPanel: NSWindowController, NSWindowDelegate {
                 place(rule, x, 520, 1, 52)
             }
             let icon = NSImageView()
-            icon.image = WorkspaceStyle.icon(metric.1, .controlAccentColor, size: 14)
+            icon.image = WorkspaceStyle.icon(metric.1, WorkspaceStyle.accent, size: 14)
             icon.setAccessibilityElement(false)
             place(icon, x + 16, 552, 20, 20)
             let label = WorkspaceStyle.text(metric.0, 12, .medium, .secondaryLabelColor)
@@ -109,21 +109,19 @@ final class ConnectionPanel: NSWindowController, NSWindowDelegate {
         place(note, 26, 61, 530, 46)
         copyButton.target = self
         copyButton.action = #selector(copySummary)
-        copyButton.controlSize = .large
-        copyButton.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: nil)
-        copyButton.imagePosition = .imageLeading
+        copyButton.isEnabled = false
         WorkspaceStyle.help(copyButton, "把本次连接的统计复制到剪贴板，方便排查卡顿。不会自动发送给别人。")
-        place(copyButton, 378, 15, 184, 40)
-        let close = NSButton(title: "关闭", target: self, action: #selector(dismiss))
+        place(copyButton, 374, 15, 184, WorkspaceStyle.actionHeight)
+        let close = WorkspaceButton("关闭", kind: .secondary, target: self, action: #selector(dismiss))
         close.keyEquivalent = "\u{1b}"
-        close.controlSize = .large
         WorkspaceStyle.help(close, "关闭诊断窗口，远程桌面继续运行。")
-        place(close, 20, 15, 96, 40)
+        place(close, 24, 15, 96, WorkspaceStyle.actionHeight)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
     func render(_ current: ConnectionSnapshot, ended: Bool) {
         summary = current.text
+        copyButton.isEnabled = !summary.isEmpty
         subtitle.stringValue = current.route
         subtitle.toolTip = current.route + "。显示本次实际连接路径，待确认时尚无结果。"
         status.stringValue = (ended ? "已结束" : (current.approved ? "已加密" : "连接中")) + "  ·  " + current.elapsed
@@ -157,10 +155,10 @@ final class ConnectionPanel: NSWindowController, NSWindowDelegate {
     @objc private func copySummary() {
         guard !summary.isEmpty else { return }
         NSPasteboard.general.clearContents()
-        copyButton.title = NSPasteboard.general.setString(summary, forType: .string) ? "已复制" : "复制失败"
+        copyButton.rename(NSPasteboard.general.setString(summary, forType: .string) ? "已复制" : "复制失败")
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(2))
-            self?.copyButton.title = "复制诊断摘要"
+            self?.copyButton.rename("复制诊断摘要")
         }
     }
     @objc private func dismiss() { close() }
@@ -168,6 +166,7 @@ final class ConnectionPanel: NSWindowController, NSWindowDelegate {
         refreshTask?.cancel()
         refreshTask = nil
         summary = ""
+        copyButton.isEnabled = false
         onClose?()
     }
 }

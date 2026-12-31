@@ -155,9 +155,9 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
     private let titleLabel = WorkspaceStyle.text("", 22, .semibold)
     private let note = WorkspaceStyle.text("", 13, .regular, .secondaryLabelColor)
     private let power = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
-    private let copy = NSButton(title: "复制检查摘要", target: nil, action: nil)
-    private let journal = NSButton(title: "本次记录", target: nil, action: nil)
-    private let erase = NSButton(title: "清空记录", target: nil, action: nil)
+    private let copy = WorkspaceButton("复制检查摘要", kind: .secondary)
+    private let journal = WorkspaceButton("本次记录", kind: .secondary)
+    private let erase = WorkspaceButton("清空记录", kind: .danger)
     private let reportForm: HostForm
     private let reportHeader: HostForm
     private let historyHeader = HostForm()
@@ -225,30 +225,29 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
         journal.target = self
         journal.action = #selector(switchHistory)
         WorkspaceStyle.help(journal, "查看这次运行中最近的被控记录，帮助排查连接原因。不会启动新的连接。")
-        bottom.put(journal, 20, 15, 116, 34)
+        bottom.putAction(journal, x: 24, width: 116)
         erase.target = self
         erase.action = #selector(clearHistory)
         erase.isHidden = true
-        erase.hasDestructiveAction = true
         WorkspaceStyle.help(erase, "立即清空这次运行的被控记录，不能恢复。不会更改身份或授权。")
-        bottom.put(erase, 144, 15, 136, 34)
+        bottom.putAction(erase, x: 148, width: 136)
         copy.target = self
         copy.action = #selector(copySummary)
         WorkspaceStyle.help(copy, "将检查结果复制到本机剪贴板，不包含设备名称、ID、服务器、屏幕名称或凭据。")
-        bottom.put(copy, 144, 15, 136, 34)
-        let refresh = NSButton(title: "重新检查", target: self, action: #selector(check))
+        bottom.putAction(copy, x: 148, width: 136)
+        let refresh = WorkspaceButton("重新检查", kind: .secondary, target: self, action: #selector(check))
         WorkspaceStyle.help(refresh, "设置变更后重新读取本机状态。不会申请权限或试连。")
-        bottom.put(refresh, 396, 15, 120, 34)
-        let finish = NSButton(title: "完成", target: self, action: #selector(dismiss))
+        bottom.putAction(refresh, x: 392, width: 120)
+        let finish = WorkspaceButton("完成", kind: .primary, target: self, action: #selector(dismiss))
         finish.keyEquivalent = "\r"
         WorkspaceStyle.help(finish, "关闭检查窗口，保持当前被控状态和设置。")
-        bottom.put(finish, 524, 15, 116, 34)
+        bottom.putAction(finish, x: 520, width: 116)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
     func render(_ report: HostReadiness) {
         if displayedHistory != nil { displayHistory() }
-        if summary != report.summary { copy.title = "复制检查摘要" }
+        if summary != report.summary { copy.rename("复制检查摘要") }
         summary = report.summary
         titleLabel.stringValue = report.headline
         note.stringValue = report.launchNote
@@ -283,7 +282,7 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
         historyHeader.isHidden = !opening
         copy.isHidden = opening
         erase.isHidden = !opening
-        journal.title = opening ? "返回检查" : "本次记录"
+        journal.rename(opening ? "返回检查" : "本次记录")
         WorkspaceStyle.help(journal, opening ? "返回待机检查，保留本次记录。" : "查看这次运行中最近的被控记录，不会启动新的连接。")
     }
 
@@ -295,6 +294,7 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
 
     private func displayHistory() {
         let log = readHistory?() ?? HostHistory()
+        erase.isEnabled = !log.entries.isEmpty
         let level: String =
             switch log.level {
             case .error: "仅错误"
@@ -336,7 +336,7 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
     @objc private func dismiss() { close() }
     @objc private func copySummary() {
         NSPasteboard.general.clearContents()
-        copy.title = NSPasteboard.general.setString(summary, forType: .string) ? "已复制摘要" : "复制失败"
+        copy.rename(NSPasteboard.general.setString(summary, forType: .string) ? "已复制摘要" : "复制失败")
     }
     func windowDidBecomeKey(_ notification: Notification) { onRefresh?() }
     func windowWillClose(_ notification: Notification) { onClose?() }

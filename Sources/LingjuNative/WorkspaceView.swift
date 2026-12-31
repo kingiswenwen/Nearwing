@@ -169,7 +169,7 @@ final class AccessStrip: NSView {
         listBackground.titlePosition = .noTitle
         addSubview(listBackground)
         dropBorder.boxType = .custom
-        dropBorder.borderColor = .controlAccentColor
+        dropBorder.borderColor = WorkspaceStyle.accent
         dropBorder.fillColor = .clear
         dropBorder.borderWidth = 3
         dropBorder.cornerRadius = 18
@@ -324,8 +324,8 @@ final class AccessStrip: NSView {
         deviceID.frame = NSRect(x: 0, y: 58, width: width, height: 32)
         detail.frame = NSRect(x: 0, y: 60, width: width, height: 22)
         let actionWidth = ready ? width : floor((width - 8) / 2)
-        primary.frame = NSRect(x: 0, y: 99, width: actionWidth, height: 36)
-        secondary.frame = NSRect(x: width - actionWidth, y: 99, width: actionWidth, height: 36)
+        primary.frame = NSRect(x: 0, y: 97, width: actionWidth, height: WorkspaceStyle.actionHeight)
+        secondary.frame = NSRect(x: width - actionWidth, y: 97, width: actionWidth, height: WorkspaceStyle.actionHeight)
     }
 
     private func layoutConnection(_ width: CGFloat) {
@@ -337,12 +337,12 @@ final class AccessStrip: NSView {
         fastPreview.frame = NSRect(x: width - 186, y: 65, width: 186, height: 30)
         if ready {
             let end = width - 126
-            deviceID.frame = NSRect(x: 0, y: 37, width: end - 124, height: 36)
-            primary.frame = NSRect(x: end - 114, y: 36, width: 114, height: 38)
+            deviceID.frame = NSRect(x: 0, y: 36, width: end - 124, height: 38)
+            primary.frame = NSRect(x: end - 114, y: 35, width: 114, height: WorkspaceStyle.actionHeight)
             direct.frame = NSRect(x: width - 114, y: 39, width: 114, height: 32)
         } else {
-            primary.frame = NSRect(x: 0, y: 61, width: 134, height: 38)
-            secondary.frame = NSRect(x: 144, y: 61, width: 130, height: 38)
+            primary.frame = NSRect(x: 0, y: 60, width: 134, height: WorkspaceStyle.actionHeight)
+            secondary.frame = NSRect(x: 144, y: 60, width: 130, height: WorkspaceStyle.actionHeight)
         }
     }
     private func configuration(from sender: NSDraggingInfo) -> URL? {

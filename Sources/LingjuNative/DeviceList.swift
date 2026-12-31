@@ -29,17 +29,34 @@ import AppKit
     }
 }
 
-// Use a light selection behind the row's own action colors. A system-blue
-// selection otherwise obscures the blue connect button in the key window.
-@MainActor final class DeviceRow: NSTableRowView {
-    override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
+/// Keep the current destination visible while the field editor or menu
+/// has focus. AppKit propagates the row background style to reusable cells.
+@MainActor class WorkspaceSelectionRow: NSTableRowView {
+    private var activeSelection = true
+    override var interiorBackgroundStyle: NSView.BackgroundStyle {
+        isSelected && activeSelection ? .emphasized : .normal
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        WorkspaceStyle.followWindow(self, action: #selector(windowActivity(_:)))
+        activeSelection = window?.isVisible != true || window?.isKeyWindow == true
+    }
+
+    @objc private func windowActivity(_ notification: Notification) {
+        activeSelection = notification.name == NSWindow.didBecomeKeyNotification
+        guard isSelected else { return }
+        for view in subviews.compactMap({ $0 as? NSTableCellView }) {
+            view.backgroundStyle = interiorBackgroundStyle
+        }
+        needsDisplay = true
+    }
+
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
-        var area = bounds
-        area.size.width = min(bounds.width, visibleRect.width)
-        area = area.insetBy(dx: 4, dy: 3)
-        WorkspaceStyle.box(area, 9, isEmphasized ? WorkspaceStyle.selection : WorkspaceStyle.sidebar,
-                           stroke: isEmphasized ? WorkspaceStyle.accent : WorkspaceStyle.edge)
+        let area = bounds.insetBy(dx: 4, dy: 3)
+        let fill = activeSelection ? WorkspaceStyle.selection : NSColor.unemphasizedSelectedContentBackgroundColor
+        WorkspaceStyle.box(area, WorkspaceStyle.selectionRadius, fill)
     }
 }
 
@@ -134,8 +151,13 @@ extension DevicePresence {
     let pairing = WorkspaceStyle.text("", 12, .regular)
     let recent = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
     let more = DeviceMenuButton("管理", symbol: "chevron.down", kind: .quiet)
-    let open = WorkspaceButton("连接", kind: .link)
+    let open = WorkspaceButton("连接", kind: .plain)
     private(set) var device: Device?
+    private var presence: DevicePresence = .unknown
+    private var pair: PairStatus = .unknown
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { if backgroundStyle != oldValue { updateColors() } }
+    }
     var isRecipient = false {
         didSet {
             for view in [open, status, pairing, recent] as [NSView] { view.isHidden = isRecipient }
@@ -146,13 +168,10 @@ extension DevicePresence {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        glyph.image = WorkspaceStyle.icon("desktopcomputer", WorkspaceStyle.accent, size: 17)
         glyph.imageScaling = .scaleProportionallyUpOrDown
         number.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
         recent.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         more.imagePosition = .imageTrailing
-        more.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
-        open.font = .systemFont(ofSize: 13, weight: .semibold)
         for view in [glyph, alias, number, status, pairing, recent, more, open] as [NSView] { addSubview(view) }
     }
 
@@ -160,21 +179,16 @@ extension DevicePresence {
 
     func populate(_ device: Device, presence: DevicePresence, pair: PairStatus, last: Date?, action: String) {
         self.device = device
+        self.presence = presence
+        self.pair = pair
         alias.stringValue = device.alias
         alias.toolTip = device.alias
         number.stringValue = Device.prettyID(device.id)
         number.toolTip = number.stringValue
         status.stringValue = presence.label
-        status.textColor = switch presence {
-        case .online: WorkspaceStyle.positive
-        case .connecting: WorkspaceStyle.accent
-        case .offline: WorkspaceStyle.caution
-        case .unknown: .secondaryLabelColor
-        }
         status.setAccessibilityLabel("在线状态，" + presence.label)
         WorkspaceStyle.help(status, presence.help)
         pairing.stringValue = pair.label
-        pairing.textColor = pair == .verified ? WorkspaceStyle.positive : pair == .local ? .labelColor : .secondaryLabelColor
         pairing.setAccessibilityLabel("设备配对，" + pair.label)
         WorkspaceStyle.help(pairing, pair.help)
         if let last {
@@ -199,15 +213,42 @@ extension DevicePresence {
         default: "连接这台设备。已配对时会按保存的访问偏好发起请求。"
         }
         WorkspaceStyle.help(open, instruction)
-        if isRecipient {
-            glyph.image = WorkspaceStyle.icon("folder", WorkspaceStyle.accent, size: 17)
-            glyph.toolTip = presence.label + " · " + pair.label
-        } else {
-            glyph.image = WorkspaceStyle.icon("desktopcomputer", WorkspaceStyle.accent, size: 17)
-            glyph.toolTip = nil
-        }
+        glyph.toolTip = isRecipient ? presence.label + " · " + pair.label : nil
+        updateColors()
         needsLayout = true
         needsDisplay = true
+    }
+
+    private func updateColors() {
+        let selected = backgroundStyle == .emphasized
+        let normal: NSColor = selected ? WorkspaceStyle.selectedText : .labelColor
+        let secondary: NSColor = selected ? WorkspaceStyle.selectedText : .secondaryLabelColor
+        alias.textColor = normal
+        number.textColor = secondary
+        recent.textColor = secondary
+        // The system's emphasized background forces white button titles,
+        // even on yellow. Let the row supply the same ink as the sidebar.
+        more.cell?.backgroundStyle = .normal
+        open.cell?.backgroundStyle = .normal
+        more.contentTintColor = selected ? nil : secondary
+        more.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            .applying(.init(paletteColors: [secondary]))
+        more.attributedTitle = NSAttributedString(string: more.title, attributes: [
+            .foregroundColor: secondary, .font: NSFont.systemFont(ofSize: 13)
+        ])
+        open.attributedTitle = NSAttributedString(string: open.title, attributes: [
+            .foregroundColor: normal, .font: NSFont.systemFont(ofSize: 13, weight: .medium)
+        ])
+        let stateColor: NSColor = switch presence {
+        case .online: WorkspaceStyle.positive
+        case .connecting: WorkspaceStyle.actionText
+        case .offline: WorkspaceStyle.caution
+        case .unknown: .secondaryLabelColor
+        }
+        status.textColor = selected ? normal : stateColor
+        pairing.textColor = selected ? normal : pair == .verified ? WorkspaceStyle.positive : pair == .local ? normal : secondary
+        glyph.image = WorkspaceStyle.icon(isRecipient ? "folder" : "desktopcomputer",
+                                          selected ? normal : WorkspaceStyle.actionText, size: 17)
     }
 
     override func layout() {
@@ -225,7 +266,6 @@ extension DevicePresence {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        if !isRecipient { WorkspaceStyle.box(open.frame, 14, WorkspaceStyle.accent.withAlphaComponent(0.11)) }
         WorkspaceStyle.edge.setFill()
         NSRect(x: 14, y: 0, width: max(0, bounds.width - 28), height: 0.5).fill()
     }

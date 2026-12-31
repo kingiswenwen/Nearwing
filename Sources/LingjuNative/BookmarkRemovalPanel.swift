@@ -37,10 +37,11 @@ import AppKit
             label.widthAnchor.constraint(equalToConstant: 312).isActive = true
         }
         for button in [cancelButton, removeButton] {
-            button.bezelStyle = .rounded
             button.controlSize = .large
             button.target = self
         }
+        WorkspaceStyle.apply(.primary, to: cancelButton)
+        WorkspaceStyle.apply(.danger, to: removeButton)
         WorkspaceStyle.help(cancelButton, "保留这条收藏。按回车或 Esc 也可以取消。")
         WorkspaceStyle.help(removeButton, "从本机收藏中移除这台设备，保留配对。要撤销信任，请在被控端操作。")
         cancelButton.action = #selector(cancelOperation(_:))
@@ -49,8 +50,6 @@ import AppKit
         defaultButtonCell = cancelButton.cell as? NSButtonCell
         setAccessibilityCancelButton(cancelButton)
         removeButton.action = #selector(confirmRemoval)
-        removeButton.hasDestructiveAction = true
-        removeButton.contentTintColor = .systemRed
 
         let actions = NSStackView(views: [cancelButton, removeButton])
         actions.distribution = .fillEqually

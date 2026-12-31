@@ -42,8 +42,7 @@ import AppKit
         disclosure.setAccessibilityLabel(disclosure.title)
         disclosure.alignment = .left
         disclosure.font = .systemFont(ofSize: 13, weight: .medium)
-        disclosure.isBordered = false
-        disclosure.contentTintColor = .linkColor
+        WorkspaceStyle.apply(.link, to: disclosure)
         disclosure.imagePosition = .imageLeading
         disclosure.target = self
         disclosure.action = #selector(toggleAdvanced)
@@ -98,7 +97,7 @@ import AppKit
 
     func setAdvanced(_ expanded: Bool) {
         advancedGroup.isHidden = !expanded
-        disclosure.image = WorkspaceStyle.icon(expanded ? "chevron.down" : "chevron.right", .linkColor, size: 11)
+        disclosure.image = WorkspaceStyle.icon(expanded ? "chevron.down" : "chevron.right", WorkspaceStyle.actionText, size: 11)
         disclosure.setAccessibilityExpanded(expanded)
         WorkspaceStyle.help(disclosure, (expanded ? "收起" : "展开") + disclosure.title + "。保留当前草稿。")
         let end = expanded ? advancedGroup.frame.maxY : disclosure.frame.maxY
@@ -179,18 +178,13 @@ import AppKit
         super.init(frame: NSRect(x: 0, y: 0, width: 652, height: 68))
         control.identifier = .init("access-preset")
         control.setAccessibilityLabel("访问权限预设")
-        control.segmentDistribution = .fillEqually
-        control.controlSize = .large
-        control.segmentStyle = .rounded
-        let choices = [
-            ("eye", "仅查看画面，不请求键鼠、文本、文件或声音。"),
-            ("briefcase", "操作远程桌面，手动收发纯文本，单独传输文件。"),
-            ("keyboard", "在日常办公基础上增加双向自动同步文本、系统音频和配对连接请求声音。")
+        WorkspaceStyle.configureAccessPresets(control)
+        let tips = [
+            "仅查看画面，不请求键鼠、文本、文件或声音。",
+            "操作远程桌面，手动收发纯文本，单独传输文件。",
+            "在日常办公基础上增加双向自动同步文本、系统音频和配对连接请求声音。"
         ]
-        for (index, item) in choices.enumerated() {
-            control.setImage(NSImage(systemSymbolName: item.0, accessibilityDescription: nil), forSegment: index)
-            control.setToolTip(item.1, forSegment: index)
-        }
+        for (index, tip) in tips.enumerated() { control.setToolTip(tip, forSegment: index) }
         WorkspaceStyle.help(control, "选择预设后仍可单独调整权限。点「保存设置」才会应用到新连接。")
         control.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 36)
         summary.frame = NSRect(x: 0, y: 44, width: bounds.width, height: 22)

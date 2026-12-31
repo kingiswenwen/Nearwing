@@ -107,8 +107,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         status.autoresizingMask = [.width]
         status.textColor = .secondaryLabelColor
         status.font = .systemFont(ofSize: 12)
-        saveButton.frame = NSRect(x: right - 104, y: 12, width: 104, height: 38)
-        discardButton.frame = NSRect(x: right - 196, y: 12, width: 86, height: 38)
+        saveButton.frame = NSRect(x: right - 104, y: 11, width: 104, height: WorkspaceStyle.actionHeight)
+        discardButton.frame = NSRect(x: right - 196, y: 11, width: 86, height: WorkspaceStyle.actionHeight)
         saveButton.autoresizingMask = [.minXMargin]
         discardButton.autoresizingMask = [.minXMargin]
         WorkspaceStyle.help(saveButton, "保存所有页面的修改。更换服务器可能断开当前连接，清空服务器也会删除旧设置备份。")
@@ -219,8 +219,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         shareButton.action = #selector(exportServer)
         clearButton.target = self
         clearButton.action = #selector(clearServer)
-        clearButton.contentTintColor = WorkspaceStyle.danger
-        clearButton.hasDestructiveAction = true
         WorkspaceStyle.help(copyCode, "把已保存的服务器地址、公钥、注册方式和中转上限复制到剪贴板。不含设备 ID、密码或授权。")
         WorkspaceStyle.help(shareButton, "把已保存的服务器信息另存为配置文件，供另一台电脑导入。不含本机名称、密码或授权。")
         WorkspaceStyle.help(clearButton, "先清空服务器草稿。保存后移除旧设置备份并停用 ID 连接，仍可按地址直连。保存前可以撤销。")
@@ -230,7 +228,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         rollbackButton.target = self
         rollbackButton.action = #selector(rollback)
 
-        reset.contentTintColor = WorkspaceStyle.danger
+        // These two operations edit a draft. The destructive confirmation
+        // remains a separate system alert, with Cancel as the safe exit.
+        for button in [shareButton, copyCode, clearButton, show, reset, rollbackButton] {
+            WorkspaceStyle.apply(.plain, to: button)
+        }
+        clearButton.hasDestructiveAction = true
         reset.hasDestructiveAction = true
         presets.control.target = self
         presets.control.action = #selector(applyPreset)
@@ -499,7 +502,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         let dirty = hasChanges
         saveButton.isEnabled = dirty
         discardButton.isEnabled = dirty
-        discardButton.contentTintColor = dirty ? .linkColor : .labelColor
         status.textColor = dirty ? WorkspaceStyle.caution : .secondaryLabelColor
         status.stringValue = dirty ? "有未保存的更改" : (saved.server == nil ? "未配置 ID 服务器 · 可手动直连" : "设置已保存")
     }

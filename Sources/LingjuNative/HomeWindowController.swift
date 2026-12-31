@@ -314,8 +314,8 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let id = NSUserInterfaceItemIdentifier("LingjuDeviceRow")
-        if let reused = tableView.makeView(withIdentifier: id, owner: nil) as? DeviceRow { return reused }
-        let view = DeviceRow()
+        if let reused = tableView.makeView(withIdentifier: id, owner: nil) as? WorkspaceSelectionRow { return reused }
+        let view = WorkspaceSelectionRow()
         view.identifier = id
         return view
     }

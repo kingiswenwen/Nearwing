@@ -9,8 +9,8 @@ final class LocalCheckWindowController: NSWindowController, NSWindowDelegate {
     private let speed = NSSwitch()
     private let resolution = NSPopUpButton()
     private let rate = NSPopUpButton()
-    private let start = NSButton(title: "开始测评", target: nil, action: nil)
-    private let share = NSButton(title: "复制摘要", target: nil, action: nil)
+    private let start = WorkspaceButton("开始测评", kind: .primary)
+    private let share = WorkspaceButton("复制摘要", symbol: "doc.on.doc", kind: .secondary)
     private let note = NSTextField(wrappingLabelWithString: "")
     private let result = NSTextField(labelWithString: "")
     private let progress = NSProgressIndicator()
@@ -60,7 +60,7 @@ final class LocalCheckWindowController: NSWindowController, NSWindowDelegate {
         }
         func section(_ title: String, _ symbol: String, at y: CGFloat) {
             let image = NSImageView()
-            image.image = WorkspaceStyle.icon(symbol, .controlAccentColor, size: 15)
+            image.image = WorkspaceStyle.icon(symbol, WorkspaceStyle.accent, size: 15)
             image.setAccessibilityElement(false)
             place(image, 24, y + 2, 22, 22)
             label(title, 52, y, 162, size: 15, weight: .semibold, color: .labelColor)
@@ -95,9 +95,7 @@ final class LocalCheckWindowController: NSWindowController, NSWindowDelegate {
         section("画面处理速度", "speedometer", at: 364)
         start.target = self
         start.action = #selector(benchmark)
-        start.bezelColor = .controlAccentColor
-        start.controlSize = .large
-        place(start, 596, 357, 128, 38)
+        place(start, 592, 356, 128, WorkspaceStyle.actionHeight)
         place(WorkspaceStyle.card(), 24, 250, 696, 96)
         label("分辨率", 40, 313, 118, weight: .medium)
         label("目标帧率", 174, 313, 118, weight: .medium)
@@ -168,9 +166,8 @@ final class LocalCheckWindowController: NSWindowController, NSWindowDelegate {
         place(result, 24, 22, 536, 22)
         share.target = self
         share.action = #selector(copyResults)
-        MediaToolbar.symbol("doc.on.doc", on: share)
         WorkspaceStyle.help(share, "把内存和测评数字复制到本机剪贴板，会替换原内容。摘要不含画面或输入文字。")
-        place(share, 574, 15, 150, 36)
+        place(share, 570, 13, 150, WorkspaceStyle.actionHeight)
         syncMemory()
         invalidateSamples()
         window.center()
@@ -192,7 +189,7 @@ final class LocalCheckWindowController: NSWindowController, NSWindowDelegate {
         for (i, value) in memory.labels.enumerated() {
             figures[i].stringValue = value
             figures[i].textColor =
-                value == "未运行" ? .secondaryLabelColor : (i == 0 ? .controlAccentColor : .labelColor)
+                value == "未运行" ? .secondaryLabelColor : (i == 0 ? WorkspaceStyle.accent : .labelColor)
             figures[i].toolTip = value
         }
     }
@@ -217,7 +214,8 @@ final class LocalCheckWindowController: NSWindowController, NSWindowDelegate {
         speed.isEnabled = !value
         rate.isEnabled = !value
         resolution.isEnabled = !value
-        start.title = value ? "取消" : "开始测评"
+        start.rename(value ? "取消" : "开始测评")
+        WorkspaceStyle.apply(value ? .secondary : .primary, to: start)
         WorkspaceStyle.help(start, value
             ? "停止正在进行的自检或测评，不影响远程连接。"
             : "用所选条件比较两种编码。建议先用 1080p、60 帧，测评期间处理器负载会上升。")

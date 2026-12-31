@@ -107,19 +107,9 @@ import AppKit
         super.layout()
         let w = bounds.width
         let h = bounds.height
-        let top = max(safeAreaInsets.top, 48)
-        let compact = h - top < 490
-        brand.frame = NSRect(x: 13, y: top, width: w - 26, height: 56)
-        var y = top + (compact ? 59 : 70)
-        for (heading, rows) in zip(areas, [navigation, [host], [preview, benchmark]]) {
-            heading.frame = NSRect(x: 24, y: y, width: w - 42, height: 17)
-            y += 20
-            for button in rows {
-                button.frame = NSRect(x: 10, y: y, width: w - 20, height: 34)
-                y += compact ? 34 : 37
-            }
-            y += compact ? 7 : 14
-        }
+        WorkspaceStyle.layoutSidebar(in: self, brand: brand, groups: [
+            (areas[0], navigation), (areas[1], [host]), (areas[2], [preview, benchmark])
+        ])
         line.frame = NSRect(x: 19, y: h - 90, width: w - 38, height: 1)
         guide.frame = NSRect(x: 10, y: h - 83, width: w - 20, height: 34)
         preferences.frame = NSRect(x: 10, y: h - 46, width: w - 59, height: 34)

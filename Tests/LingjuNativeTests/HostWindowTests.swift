@@ -158,6 +158,11 @@ private final class HostButtonProbe: NSButtonCell {
         let controls = items.compactMap { $0 as? NSSegmentedControl }
         let preset = try #require(controls.first { $0.accessibilityIdentifier() == "host-sharing-preset" })
         let method = try #require(controls.first { $0.accessibilityLabel() == "访问方式" })
+        for picker in [method, preset] {
+            #expect(picker.segmentStyle == .rounded && picker.segmentDistribution == .fillEqually)
+            #expect(picker.controlSize == .large && picker.segmentCount == 3)
+        }
+        for index in 0..<preset.segmentCount { #expect(preset.image(forSegment: index) != nil) }
         let text = try #require(items.compactMap { $0 as? NSSwitch }.first { $0.accessibilityIdentifier() == "host-allow-text" })
         let disclosure = try #require(items.compactMap { $0 as? NSButton }.first {
             $0.accessibilityIdentifier() == "host-standby-settings"
@@ -170,15 +175,18 @@ private final class HostButtonProbe: NSButtonCell {
             _ = control.sendAction(control.action, to: control.target)
         }
         #expect(!preset.isEnabled && awake.isHiddenOrHasHiddenAncestor)
+        #expect(!disclosure.isBordered && disclosure.contentTintColor == WorkspaceStyle.actionText)
         choose(preset, 2)
         #expect(panel.currentOptions == HostOptions())
         try panel.loadRecord(readIdentity: true)
         #expect(preset.isEnabled && preset.selectedSegment == 0)
         disclosure.performClick(nil)
         #expect(!awake.isHiddenOrHasHiddenAncestor)
+        #expect(disclosure.isAccessibilityExpanded())
         awake.state = .on
         disclosure.performClick(nil)
         #expect(awake.isHiddenOrHasHiddenAncestor)
+        #expect(!disclosure.isAccessibilityExpanded())
         for mode in [0, 1] {
             choose(method, mode)
             choose(preset, 1)
@@ -651,6 +659,9 @@ extension HostWindowTests {
             return nil
         }
         let button = try #require(find(root, "choose-local-display-\(second.id)") as? NSButton)
+        let previous = try #require(find(root, "choose-local-display-\(first.id)") as? NSButton)
+        #expect(previous.frame.maxY < button.frame.minY && button.frame.width == previous.frame.width)
+        #expect(button.bezelStyle == .push && button.frame.height == button.intrinsicContentSize.height)
         let host = try #require(find(root, "open-host-after-picking") as? NSButton)
         let status = try #require(find(root, "screen-kit-result") as? NSTextField)
         #expect(!window.isVisible && !window.isKeyWindow && queries == 0 && host.isHidden)
@@ -899,6 +910,13 @@ extension HostWindowTests {
                 if control is NSSwitch {
                     #expect(control.accessibilityLabel()?.isEmpty == false)
                     #expect(!help.contains("建议先关") && !help.contains("建议关闭"))
+                    #expect(control.frame.size == control.intrinsicContentSize)
+                }
+                if let button = control as? NSButton, !(control is NSPopUpButton), button.isBordered {
+                    #expect(button.bezelStyle == .push && button.imageHugsTitle)
+                    if button.controlSize == .large {
+                        #expect(button.frame.height == WorkspaceStyle.actionHeight)
+                    }
                 }
             }
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {

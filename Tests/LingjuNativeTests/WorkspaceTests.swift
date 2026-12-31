@@ -357,6 +357,7 @@ struct WorkspaceTests {
                 #expect(table.selectedRowIndexes == IndexSet(integer: 1))
                 #expect(menu.window === window && ui.bounds.contains(menu.panel.frame))
                 #expect(!menu.panel.frame.intersects(anchor))
+                #expect(menu.buttons.allSatisfy { $0.image != nil })
                 #expect(menu.buttons.map(\.title) == [
                     "连接桌面…", "配对这台 Mac…", "文件传输…", "复制设备 ID", "编辑设备…", "移除收藏…",
                 ])
@@ -492,6 +493,7 @@ struct WorkspaceTests {
         #expect(alert.detail.stringValue.contains(Device.prettyID(desk.id)))
         #expect(cancel.title == "取消" && cancel.keyEquivalent == "\r")
         #expect(cancel.cell === alert.defaultButtonCell)
+        #expect(cancel.bezelColor == WorkspaceStyle.accent && confirm.bezelColor == WorkspaceStyle.danger)
         #expect(alert.accessibilityCancelButton() as? NSButton === cancel)
         #expect(cancel.acceptsFirstMouse(for: nil))
         #expect(confirm.hasDestructiveAction && confirm.keyEquivalent.isEmpty && !confirm.acceptsFirstMouse(for: nil))
@@ -1284,5 +1286,97 @@ extension WorkspaceTests {
             #expect(row.more.imagePosition == .imageTrailing && row.more.imageHugsTitle)
             #expect(ui.permissions.imageHugsTitle && ui.direct.imageHugsTitle)
         }
+    }
+}
+
+extension WorkspaceTests {
+    @Test func nativeButtonRolesKeepShortcutsAndClearDisabledTint() {
+        _ = NSApplication.shared
+        let button = WorkspaceButton("连接", symbol: "arrow.right", kind: .primary)
+        button.keyEquivalent = "k"
+        button.keyEquivalentModifierMask = [.command]
+        for role in [WorkspaceButton.Style.primary, .secondary, .danger, .plain, .link, .quiet, .primary] {
+            WorkspaceStyle.apply(role, to: button)
+            let tint: NSColor? = role == .danger ? WorkspaceStyle.danger : role == .primary ? WorkspaceStyle.accent : nil
+            #expect(button.kind == role && button.bezelStyle == .push && button.imageHugsTitle)
+            #expect(button.isBordered == (role != .link && role != .quiet))
+            #expect(button.hasDestructiveAction == (role == .danger))
+            #expect(button.bezelColor == tint)
+            if #available(macOS 26, *) {
+                #expect(button.borderShape == .capsule)
+                #expect(button.tintProminence == (tint == nil ? .none : .primary))
+            }
+            button.highlight(true)
+            #expect(button.isHighlighted && button.bezelColor == tint)
+            button.highlight(false)
+            button.isEnabled = false
+            #expect(button.bezelColor == nil)
+            if #available(macOS 26, *) { #expect(button.tintProminence == .none) }
+            button.isEnabled = true
+            #expect(button.bezelColor == tint && button.keyEquivalent == "k")
+            #expect(button.keyEquivalentModifierMask == [.command])
+        }
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func sidebarAndSelectedDeviceUseTheSameAccentAndRestoreStatus(appearance: NSAppearance.Name) throws {
+        _ = NSApplication.shared
+        let store = freshStore()
+        defer { try? FileManager.default.removeItem(at: store.file.deletingLastPathComponent()) }
+        var config = try store.load()
+        let server = publicProfile()
+        config.server = server
+        config.access = ClientSettings.Access.Preset.office.access
+        try store.save(config)
+        let book = DeviceBook(store: store, server: server)
+        let desk = try Device(id: "100000001", alias: "书房")
+        try book.add(desk)
+        let home = try HomeWindowController(store: store)
+        let prefs = try SettingsWindowController(store: store)
+        defer { prefs.close(); home.close() }
+        let window = try #require(home.window)
+        window.appearance = NSAppearance(named: appearance)
+        let settings = try #require(prefs.window)
+        settings.appearance = window.appearance
+        let ui = home.workspace
+        prefs.select(.permissions)
+        let split = try #require(settings.contentViewController as? NSSplitViewController)
+        let rail = try #require(split.splitViewItems.first?.viewController.view as? SettingsSidebar)
+        let pane = try #require(rail.buttons.first { $0.chosen })
+        let detail = try #require(split.splitViewItems.last?.viewController.view)
+        let save = try #require(detail.subviews.compactMap { $0 as? WorkspaceButton }.first { $0.kind == .primary })
+        #expect(!save.isEnabled && save.bezelColor == nil)
+        prefs.prepare60FPS()
+        prefs.select(.permissions)
+        #expect(save.isEnabled && save.bezelColor == WorkspaceStyle.accent)
+        #expect(save.frame.height == WorkspaceStyle.actionHeight)
+        #expect(WorkspaceStyle.selection == WorkspaceStyle.accent)
+        #expect(pane.contentTintColor == WorkspaceStyle.selectedText)
+        home.updatePresence(.online, device: desk, server: server, trusted: true)
+        for page in WorkspacePage.allCases {
+            home.select(page)
+            window.display()
+            let nav = try #require(ui.navigation.first { $0.chosen })
+            #expect(nav.contentTintColor == pane.contentTintColor && nav.frame.height == pane.frame.height)
+            if page != .devices {
+                #expect(ui.primary.bezelColor == save.bezelColor && ui.primary.frame.height == save.frame.height)
+            }
+            let cell = try #require(ui.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? DeviceCell)
+            ui.table.selectRowIndexes([0], byExtendingSelection: false)
+            window.display()
+            #expect(cell.backgroundStyle == .emphasized)
+            #expect(cell.status.textColor == WorkspaceStyle.selectedText)
+            #expect(cell.pairing.textColor == WorkspaceStyle.selectedText)
+            #expect(cell.more.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == WorkspaceStyle.selectedText)
+            NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+            #expect(ui.table.selectedRow == 0 && cell.backgroundStyle == .normal)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            #expect(ui.table.selectedRow == 0 && cell.status.textColor == WorkspaceStyle.selectedText)
+            ui.table.deselectAll(nil)
+            window.display()
+            #expect(cell.status.textColor == WorkspaceStyle.positive && cell.pairing.textColor == WorkspaceStyle.positive)
+            #expect(cell.more.contentTintColor == .secondaryLabelColor)
+        }
+        #expect(try store.load() == config)
     }
 }

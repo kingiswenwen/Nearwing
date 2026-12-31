@@ -44,6 +44,23 @@ import ApplicationServices
         addSubview(view)
     }
 
+    func putSwitch(_ control: NSSwitch, centerY: CGFloat) {
+        let size = control.intrinsicContentSize
+        put(control, bounds.width - 16 - size.width, centerY - size.height / 2, size.width, size.height)
+    }
+
+    func putButton(_ button: NSButton, x: CGFloat, centerY: CGFloat, width: CGFloat) {
+        WorkspaceStyle.apply(.plain, to: button)
+        let height = button.intrinsicContentSize.height
+        put(button, x, centerY - height / 2, width, height)
+    }
+
+    func putAction(_ button: NSButton, x: CGFloat, width: CGFloat) {
+        let height = WorkspaceStyle.actionHeight
+        button.controlSize = .large
+        put(button, x, bounds.midY - height / 2, width, height)
+    }
+
     func rule(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat) {
         let line = NSBox()
         line.boxType = .separator
@@ -184,34 +201,33 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         // Left column: identity, how each visitor is approved and system grants.
         form.section("本机身份", "desktopcomputer", 24, 4, 232)
         resetButton.controlSize = .small
-        form.put(resetButton, 284, 0, 148, 30)
+        form.putButton(resetButton, x: 284, centerY: 15, width: 148)
         form.put(WorkspaceStyle.card(), 24, 36, 408, 94)
         form.put(WorkspaceStyle.text("本机设备 ID", 13, .medium), 40, 50, 94, 21)
         identity.font = .monospacedDigitSystemFont(ofSize: 17, weight: .semibold)
         identity.isSelectable = true
         identity.setAccessibilityIdentifier("host-device-id")
         form.put(identity, 136, 47, 177, 26)
-        form.put(copyID, 326, 43, 94, 33)
+        form.putButton(copyID, x: 326, centerY: 60, width: 94)
         form.rule(40, 83, 376)
         form.put(WorkspaceStyle.text("ID 服务器", 13, .medium), 40, 97, 94, 21)
         directory.font = .systemFont(ofSize: 13)
         form.put(directory, 136, 97, 184, 21)
-        form.put(serverButton, 326, 89, 94, 33)
+        form.putButton(serverButton, x: 326, centerY: 106, width: 94)
 
         form.section("访问方式", "person.badge.shield.checkmark", 24, 145, 408)
         form.put(WorkspaceStyle.card(), 24, 178, 408, 152)
-        method.segmentStyle = .rounded
+        WorkspaceStyle.configure(method)
         method.selectedSegment = 0
         method.target = self
         method.action = #selector(modeChanged)
-        for segment in 0..<3 { method.setWidth(121, forSegment: segment) }
         method.controlSize = .large
         method.setAccessibilityLabel("访问方式")
-        form.put(method, 38, 190, 380, 36)
+        form.put(method, 36, 190, 384, 36)
         explanation.font = .systemFont(ofSize: 13)
         form.put(explanation, 40, 233, 376, 38)
-        form.put(password, 36, 287, 184, 34)
-        form.put(trust, 232, 287, 188, 34)
+        form.putButton(password, x: 36, centerY: 304, width: 188)
+        form.putButton(trust, x: 232, centerY: 304, width: 188)
         form.put(modeAdvice, 40, 273, 376, 24)
         trust.target = self
         trust.action = #selector(changeTrust)
@@ -221,11 +237,11 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         guide.controlSize = .small
         guide.identifier = .init("permission-guide")
         guide.setAccessibilityIdentifier("permission-guide")
-        form.put(guide, 194, 344, 126, 30)
+        form.putButton(guide, x: 194, centerY: 359, width: 126)
         recheck.controlSize = .small
         recheck.target = self
         recheck.action = #selector(recheckSystemPermissions)
-        form.put(recheck, 328, 344, 104, 30)
+        form.putButton(recheck, x: 328, centerY: 359, width: 104)
         for (button, id, key) in [(recording, "request-screen", "s"), (accessibility, "request-input", "k"),
                                   (recheck, "refresh-permissions", "r")] {
             button.identifier = NSUserInterfaceItemIdentifier(id)
@@ -237,11 +253,11 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         form.put(WorkspaceStyle.card(), 24, 380, 408, 178)
         form.put(WorkspaceStyle.text("屏幕录制", 13, .medium), 40, 388, 205, 20)
         form.note("共享桌面才需要。", 40, 409, 204)
-        form.put(recording, 254, 390, 166, 34)
+        form.putButton(recording, x: 254, centerY: 406, width: 166)
         form.rule(40, 432, 376)
         form.put(WorkspaceStyle.text("键鼠系统权限", 13, .medium), 40, 440, 205, 20)
         form.note("只看画面时，无需申请。", 40, 461, 204)
-        form.put(accessibility, 254, 442, 166, 34)
+        form.putButton(accessibility, x: 254, centerY: 458, width: 166)
         form.rule(40, 484, 376)
         permissionStatus.font = .systemFont(ofSize: 12, weight: .medium)
         permissionStatus.setAccessibilityIdentifier("current-process-permissions")
@@ -256,9 +272,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         // login and standby are never part of a sharing preset.
         desktopScope.section("共享内容", "rectangle.on.rectangle", 0, 4, 420)
         desktopScope.put(WorkspaceStyle.card(), 0, 36, 428, 358)
-        preset.segmentStyle = .rounded
-        preset.segmentDistribution = .fillEqually
-        preset.controlSize = .large
+        WorkspaceStyle.configureAccessPresets(preset)
         preset.target = self
         preset.action = #selector(changeScope)
         preset.setAccessibilityLabel("本机共享范围")
@@ -292,8 +306,8 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             let y = 166 + CGFloat(index) * 45
             desktopScope.rule(16, y, 396)
             desktopScope.put(WorkspaceStyle.text(name, 13, .medium), 16, y + 4, 334, 20)
-            desktopScope.note(hint, 16, y + 24, 343)
-            desktopScope.put(item, 365, y + 9, 47, 28)
+            desktopScope.note(hint, 16, y + 24, 334)
+            desktopScope.putSwitch(item, centerY: y + 22.5)
             item.setAccessibilityLabel(name)
             item.target = self
             item.action = #selector(refresh)
@@ -315,7 +329,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             let y = 36 + CGFloat(index) * 72
             if index > 0 { fileScope.rule(16, y, 396) }
             let icon = NSImageView()
-            icon.image = WorkspaceStyle.icon(step.0, .controlAccentColor, size: 19)
+            icon.image = WorkspaceStyle.icon(step.0, WorkspaceStyle.accent, size: 19)
             icon.setAccessibilityElement(false)
             fileScope.put(icon, 16, y + 21, 28, 30)
             fileScope.put(WorkspaceStyle.text(step.1, 14, .medium), 58, y + 13, 352, 21)
@@ -324,9 +338,9 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
 
         standbyToggle.target = self
         standbyToggle.action = #selector(toggleStandby)
+        WorkspaceStyle.apply(.link, to: standbyToggle)
         standbyToggle.font = .systemFont(ofSize: 15, weight: .semibold)
         standbyToggle.alignment = .left
-        standbyToggle.isBordered = false
         standbyToggle.imagePosition = .imageLeading
         standbyToggle.setAccessibilityIdentifier("host-standby-settings")
         form.put(standbyToggle, 452, 405, 138, 30)
@@ -335,15 +349,15 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         form.put(standby, 452, 440, 428, 120)
         standby.put(WorkspaceStyle.card(), 0, 0, 428, 120)
         standby.put(WorkspaceStyle.text("登录时打开" + Identity.chinese, 13, .medium), 16, 10, 222, 21)
-        standby.put(startup, 256, 3, 160, 34)
+        standby.putButton(startup, x: 252, centerY: 20, width: 160)
         standby.rule(16, 40, 396)
         resumeLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        standby.put(resumeLabel, 16, 50, 341, 21)
-        standby.put(resume, 365, 46, 47, 28)
-        standby.put(reuseScreen, 365, 46, 47, 28)
+        standby.put(resumeLabel, 16, 50, 334, 21)
+        standby.putSwitch(resume, centerY: 60)
+        standby.putSwitch(reuseScreen, centerY: 60)
         standby.rule(16, 80, 396)
-        standby.put(WorkspaceStyle.text("待机时防止自动睡眠", 13, .medium), 16, 90, 341, 21)
-        standby.put(keepAwake, 365, 86, 47, 28)
+        standby.put(WorkspaceStyle.text("待机时防止自动睡眠", 13, .medium), 16, 90, 334, 21)
+        standby.putSwitch(keepAwake, centerY: 100)
         setStandbyExpanded(false)
         for (item, name) in [(resume, "打开应用时恢复待机"), (reuseScreen, "本次待机复用系统选屏"),
                              (keepAwake, "待机时防止自动睡眠")] {
@@ -355,14 +369,14 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
 
         idTest.setAccessibilityIdentifier("prepare-id-test")
         confirmTest.setAccessibilityIdentifier("start-id-test")
-        bottom.put(inspect, 20, 11, 114, 34)
-        bottom.put(idTest, 142, 11, 120, 34)
-        bottom.put(preflight, 270, 11, 122, 34)
+        for button in [inspect, idTest, preflight] {
+            WorkspaceStyle.apply(.secondary, to: button)
+        }
+        bottom.putAction(inspect, x: 24, width: 114)
+        bottom.putAction(idTest, x: 146, width: 120)
+        bottom.putAction(preflight, x: 274, width: 122)
         for button in [action, confirmTest, configure] {
-            button.controlSize = .large
-            button.bezelStyle = .rounded
-            button.bezelColor = .controlAccentColor
-            bottom.put(button, 714, 7, 166, 42)
+            bottom.putAction(button, x: 714, width: 166)
         }
         for (button, selector) in [
             (copyID, #selector(copyIdentity)), (serverButton, #selector(openSettings)),
@@ -407,7 +421,8 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
     private func setStandbyExpanded(_ expanded: Bool) {
         standby.isHidden = !expanded
         standbyToggle.image = WorkspaceStyle.icon(expanded ? "chevron.down" : "chevron.right",
-                                                  .secondaryLabelColor, size: 12, weight: .semibold)
+                                                  WorkspaceStyle.actionText, size: 12, weight: .semibold)
+        standbyToggle.setAccessibilityExpanded(expanded)
         standbyToggle.setAccessibilityValue(expanded ? "已展开" : "已折叠")
         WorkspaceStyle.help(standbyToggle, (expanded ? "收起" : "展开") + "登录项、待机恢复和自动睡眠设置。")
     }
@@ -820,8 +835,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             actionHelp = "核对访问方式和共享内容，确认后这台 Mac 才会接听。"
         }
         WorkspaceStyle.help(action, actionHelp)
-        action.hasDestructiveAction = enabled
-        action.bezelColor = enabled ? .systemRed : .controlAccentColor
+        WorkspaceStyle.apply(enabled ? .danger : .primary, to: action)
         action.isEnabled =
             enabled
             || (canRead && configured && settings.connection.proxy == .direct
@@ -1027,8 +1041,9 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             let dialog = NSAlert()
             dialog.messageText = record.needsPairingRepair ? "重新配对这台 Mac" : "信任一台控制端"
             dialog.informativeText = "在控制端的收藏设备菜单中选择「配对这台 Mac」，将对应本机 ID 的配对公钥粘贴到这里。只接受自己核对过的设备。"
-            let field = NSTextField(frame: .init(x: 0, y: 0, width: 340, height: 26))
+            let field = NSTextField()
             field.placeholderString = "NWPAIR1.…"
+            field.frame.size = NSSize(width: 340, height: field.intrinsicContentSize.height)
             field.setAccessibilityLabel("控制端配对公钥")
             WorkspaceStyle.help(field, "粘贴对方设备显示的配对公钥，下一步核对指纹。仅在需要免密码连接时设置。")
             dialog.accessoryView = field

@@ -18,7 +18,21 @@ import Testing
             }
             if let button = item as? NSButton {
                 #expect(button.intrinsicContentSize.width <= button.frame.width)
+                #expect(button.intrinsicContentSize.height <= button.frame.height)
                 #expect(button.toolTip?.isEmpty == false && button.accessibilityHelp() == button.toolTip)
+            }
+        }
+        let actions = views.compactMap { $0 as? WorkspaceButton }
+        #expect(actions.filter(\.hasDestructiveAction).count == 1)
+        for action in actions {
+            #expect(action.isBordered && action.bezelStyle == .push && action.controlSize == .large)
+            #expect(action.frame.height == WorkspaceStyle.actionHeight)
+            if action.hasDestructiveAction { #expect(action.image != nil && action.imageHugsTitle) }
+            #expect(action.keyEquivalent == (action.hasDestructiveAction ? "\u{1b}" : ""))
+            #expect(action.cell !== root.window?.defaultButtonCell)
+            let row = action.frame.minY...action.frame.maxY
+            for other in actions where action !== other && row.contains(other.frame.midY) {
+                #expect(action.frame.midY == other.frame.midY)
             }
         }
     }
@@ -35,6 +49,9 @@ import Testing
             panel.window?.appearance = NSAppearance(named: appearance)
             panel.configure(request, pending: true, control: true, count: 16)
             checkOverlay(root)
+            let actions = root.subviews.compactMap { $0 as? WorkspaceButton }
+            #expect(actions.first { $0.title == "仅查看" }?.kind == .primary)
+            #expect(actions.first { $0.title == "允许控制" }?.kind == .secondary)
             let audio = try #require(root.subviews.compactMap { $0 as? NSButton }
                 .first { $0.accessibilityIdentifier() == "host-approve-audio" })
             #expect(audio.state == .off && audio.toolTip?.contains("不含麦克风") == true)
@@ -42,6 +59,29 @@ import Testing
             panel.updateExchange(enabled: false, available: false, syncing: true)
             checkOverlay(root)
             #expect(panel.canDecline && panel.window?.isVisible == false)
+        }
+    }
+
+    @Test func incomingTextLosesEmphasisWhileBusyAndWhenNoLongerAvailable() throws {
+        _ = NSApplication.shared
+        let panel = HostSessionPanel()
+        defer { panel.close() }
+        let root = try #require(panel.window?.contentView)
+        let request = HostOffer(token: 3, peer: "示例", input: true, automatic: false, direct: true,
+                                codec: .h264, fps: 30, quality: .balanced, clipboard: true)
+        panel.configure(request, pending: false, control: true)
+        let receive = try #require(root.subviews.compactMap { $0 as? WorkspaceButton }
+            .first { $0.accessibilityIdentifier() == "host-receive-text" })
+        for paired in [false, true] {
+            panel.updateExchange(enabled: true, available: true, paired: paired)
+            checkOverlay(root)
+            #expect(receive.bezelColor == WorkspaceStyle.accent && receive.isEnabled)
+            #expect(receive.accessibilityLabel() == receive.title)
+            panel.beginExchange()
+            #expect(!receive.isEnabled && receive.bezelColor == nil)
+            panel.updateExchange(enabled: true, available: false, paired: paired)
+            #expect(!receive.isEnabled && receive.bezelColor == nil)
+            #expect(receive.accessibilityLabel() == "暂无新文本")
         }
     }
 
@@ -56,6 +96,9 @@ import Testing
         var request = HostFileSession(token: 32, peer: String(repeating: "电脑", count: 32), direct: false)
         panel.update(request)
         checkOverlay(root)
+        let actions = root.subviews.compactMap { $0 as? WorkspaceButton }
+        #expect(actions.filter { $0.kind == .secondary && !$0.isHidden }.count == 2)
+        let receive = try #require(actions.first { $0.title == "允许发来一个文件" })
         _ = try request.choose(source: nil)
         let name = String(repeating: "a", count: 250) + ".txt"
         let ready = #"{"kind":"fileReady","token":32,"direction":"upload"}"#
@@ -66,6 +109,9 @@ import Testing
             checkOverlay(root)
         }
         #expect(panel.canChooseDestination && panel.window?.attachedSheet == nil)
+        #expect(receive.kind == .primary && receive.accessibilityLabel() == "选择保存位置…")
+        panel.update(HostFileSession(token: 33, peer: "示例", direct: false))
+        #expect(receive.kind == .secondary && receive.accessibilityLabel() == "允许发来一个文件")
         #expect(vault.reads == 0 && !host.enabled)
     }
 

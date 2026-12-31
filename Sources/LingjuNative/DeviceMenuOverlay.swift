@@ -75,7 +75,9 @@ import AppKit
             button.frame = NSRect(x: 5, y: top - 32, width: width - 12, height: 32)
             button.tag = index
             button.isEnabled = item.isEnabled
-            button.symbol = item.image?.name() ?? ""
+            // System symbol images can have no registered NSImage name.
+            button.image = item.image
+            button.imagePosition = .imageLeading
             button.pointSize = 13
             if let tip = item.toolTip { WorkspaceStyle.help(button, tip) }
             button.setAccessibilityRole(.menuItem)

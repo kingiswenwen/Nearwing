@@ -7,6 +7,11 @@ import AppKit
     static let column: CGFloat = 76
     static var textWidth: CGFloat { width - column - inset }
 
+    static func actionFrame(x: CGFloat, width: CGFloat, centerY: CGFloat = 34) -> NSRect {
+        let height = WorkspaceStyle.actionHeight
+        return NSRect(x: x, y: centerY - height / 2, width: width, height: height)
+    }
+
     static func make(_ title: String) -> NSPanel {
         let panel = NSPanel(
             contentRect: .init(x: 0, y: 0, width: width, height: 220),
@@ -58,14 +63,14 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
     private var gestureToken: UInt64?
     private var gestureScreen = 0
     private let statusIcon = NSImageView()
-    private let refuse = WorkspaceButton("拒绝", kind: .danger)
+    private let refuse = WorkspaceButton("拒绝", symbol: "xmark.circle", kind: .danger)
     private let view = WorkspaceButton("仅查看", kind: .primary)
-    private let control = NSButton(title: "允许控制", target: nil, action: nil)
-    private let send = NSButton(title: "发送文本…", target: nil, action: nil)
-    private let receive = NSButton(title: "取回文本…", target: nil, action: nil)
-    private let stopText = NSButton(title: "停止剪贴板同步", target: nil, action: nil)
+    private let control = WorkspaceButton("允许控制", kind: .secondary)
+    private let send = WorkspaceButton("发送文本…", kind: .secondary)
+    private let receive = WorkspaceButton("取回文本…", kind: .secondary)
+    private let stopText = WorkspaceButton("停止剪贴板同步", kind: .secondary)
     private let shareAudio = NSButton(checkboxWithTitle: "本次共享系统声音（不含麦克风）", target: nil, action: nil)
-    private let silence = NSButton(title: "停止声音", target: nil, action: nil)
+    private let silence = WorkspaceButton("停止声音", kind: .secondary)
     private var pendingToken: UInt64?
     private var remainingSeconds = 30
     private var pendingScope = ""
@@ -106,11 +111,8 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
             label.alignment = .center
             label.isHidden = true
         }
-        for button in [refuse, view, control, send, receive, stopText, silence] {
-            button.target = self
-            button.controlSize = .large
-            button.bezelStyle = .rounded
-        }
+        refuse.controlSize = .large
+        for button in [refuse, view, control, send, receive, stopText, silence] { button.target = self }
         silence.action = #selector(stopAudio)
         silence.setAccessibilityIdentifier("host-stop-audio")
         silence.setAccessibilityLabel("停止系统声音")
@@ -121,8 +123,6 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
         shareAudio.isHidden = true
         refuse.action = #selector(end)
         refuse.keyEquivalent = "\u{1b}"
-        refuse.hasDestructiveAction = true
-        refuse.contentTintColor = WorkspaceStyle.danger
         view.setAccessibilityIdentifier("approve-view-only")
         view.action = #selector(allowView)
         control.action = #selector(allowControl)
@@ -156,7 +156,7 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
         statusIcon.image = NSImage(
             systemSymbolName: pending ? "person.badge.clock" : "display",
             accessibilityDescription: testingPeer ? "仅发送测试图" : (pending ? "请求访问" : "正在共享"))
-        statusIcon.contentTintColor = pending ? .controlAccentColor : .systemRed
+        statusIcon.contentTintColor = pending ? WorkspaceStyle.accent : WorkspaceStyle.danger
         refuse.rename(pending ? "拒绝" : "立即断开")
         control.isHidden = !pending || !allowed || !request.input
         control.isEnabled = !control.isHidden
@@ -231,9 +231,9 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
             details.frame = .init(x: column, y: y, width: textWidth, height: bodyHeight)
             shareAudio.frame = .init(x: column, y: 84, width: textWidth, height: 24)
             divider.frame = .init(x: 24, y: 68, width: SharingPanel.width - 48, height: 1)
-            refuse.frame = .init(x: 18, y: 14, width: 94, height: 40)
-            view.frame = .init(x: control.isHidden ? 378 : 258, y: 14, width: 112, height: 40)
-            control.frame = .init(x: 378, y: 14, width: 112, height: 40)
+            refuse.frame = SharingPanel.actionFrame(x: 18, width: 94)
+            view.frame = SharingPanel.actionFrame(x: control.isHidden ? 378 : 258, width: 112)
+            control.frame = SharingPanel.actionFrame(x: 378, width: 112)
         } else {
             WorkspaceStyle.help(refuse, "立即结束这次共享。需要阻止后续访问时，请从菜单栏选择「停止被控」。")
             titleLabel.stringValue = allowed ? "\(Identity.chinese) · 正在被控制" : "\(Identity.chinese) · 正在共享屏幕"
@@ -263,16 +263,16 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
             details.frame = .init(x: 64, y: textY, width: titleWidth, height: detailHeight)
             inputStatus.frame = .init(x: 64, y: 14 + actionsHeight, width: titleWidth, height: 20)
             let actionX = width - 126
-            refuse.frame = .init(x: actionX, y: height - 60, width: 112, height: 40)
+            refuse.frame = SharingPanel.actionFrame(x: actionX, width: 112, centerY: height - 40)
             if showMedia {
                 divider.frame = .init(x: 20, y: actionsHeight, width: width - 40, height: 1)
                 exchangeHint.frame = .init(x: 20, y: 57, width: width - 40, height: 20)
-                silence.frame = .init(x: actionX, y: 10, width: 112, height: 38)
+                silence.frame = SharingPanel.actionFrame(x: actionX, width: 112, centerY: 29)
                 let leftWidth = actionX - 28
                 let half = floor((leftWidth - 8) / 2)
-                send.frame = .init(x: 14, y: 10, width: half, height: 38)
-                receive.frame = .init(x: 22 + half, y: 10, width: half, height: 38)
-                stopText.frame = .init(x: 14, y: 10, width: leftWidth, height: 38)
+                send.frame = SharingPanel.actionFrame(x: 14, width: half, centerY: 29)
+                receive.frame = SharingPanel.actionFrame(x: 22 + half, width: half, centerY: 29)
+                stopText.frame = SharingPanel.actionFrame(x: 14, width: leftWidth, centerY: 29)
                 syncState.frame = .init(x: 14, y: 19, width: leftWidth, height: 20)
                 audioState.frame = .init(x: actionX, y: 19, width: 112, height: 20)
             }
@@ -356,9 +356,9 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
         stopText.title = syncing ? "停止剪贴板同步" : "等待自动同步"
         send.isEnabled = enabled
         receive.isEnabled = enabled && available
-        send.title = paired ? "发送文本" : "发送文本…"
-        receive.title = available ? (paired ? "取回新文本" : "取回新文本…") : "暂无新文本"
-        receive.contentTintColor = available ? .controlAccentColor : nil
+        send.rename(paired ? "发送文本" : "发送文本…")
+        receive.rename(available ? (paired ? "取回新文本" : "取回新文本…") : "暂无新文本")
+        WorkspaceStyle.apply(available ? .primary : .secondary, to: receive)
         let hint = paired ? "设备配对已验证 · 点击即收发纯文本，最多 64 KiB" : "手动收发纯文本需要本机验证并确认。"
         WorkspaceStyle.help(send, paired
             ? "直接发送本机剪贴板中的纯文本，最多 64 KiB。发送前请确认没有密码等敏感内容。"

@@ -53,17 +53,119 @@ struct LocalAccess: Equatable {
     // Both sidebars use the same base width and navigation height.
     static let rail: CGFloat = 196
     static let navigationHeight: CGFloat = 34
+    static let actionHeight: CGFloat = 40
     static let cardRadius: CGFloat = 14
     static let heading = NSFont.systemFont(ofSize: 22, weight: .semibold)
     static let canvas = adaptive(0xF5F5F7, 0x1E1E20)
-    static let sidebar = NSColor.quaternaryLabelColor
     static let surface = adaptive(0xFFFFFF, 0x303033)
     static let edge = NSColor.separatorColor
     static let accent = NSColor.controlAccentColor
-    static let selection = NSColor.controlAccentColor.withAlphaComponent(0.14)
+    static let selection = accent
+    // The alternate table label is white even with a yellow system accent.
+    // Keep the fill identical to native controls and adapt only the foreground.
+    static let selectedText = accentForeground(onSelection: true)
+    static let actionText = accentForeground(onSelection: false)
+    static let selectionRadius: CGFloat = 10
     static let positive = adaptive(0x147547, 0x62DA94)
-    static let danger = adaptive(0xBC2832, 0xFF908B)
+    static let danger = NSColor.systemRed
     static let caution = adaptive(0x915003, 0xFFBA68)
+
+    private static func accentForeground(onSelection: Bool) -> NSColor {
+        NSColor(name: nil) { appearance in
+            var resolved: NSColor?
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = NSColor.controlAccentColor.usingColorSpace(.sRGB)
+            }
+            guard let rgb = resolved else { return .labelColor }
+            let brightness = 0.299 * rgb.redComponent + 0.587 * rgb.greenComponent + 0.114 * rgb.blueComponent
+            if onSelection { return brightness > 0.6 ? .black : .white }
+
+            // Retain the accent hue for small symbols and borderless actions.
+            // Light tints need shade on paper and dark tints need lift at night.
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if dark && brightness < 0.56 {
+                return rgb.blended(withFraction: (0.56 - brightness) / (1 - brightness), of: .white) ?? rgb
+            }
+            if !dark && brightness > 0.36 {
+                return rgb.blended(withFraction: (brightness - 0.36) / brightness, of: .black) ?? rgb
+            }
+            return rgb
+        }
+    }
+
+    /// Use the same native bezel for actions in forms, sheets and toolbars.
+    /// A visual role never assigns a Return shortcut or changes the target.
+    static func apply(_ role: WorkspaceButton.Style, to button: NSButton) {
+        (button as? WorkspaceButton)?.kind = role
+        button.bezelStyle = .push
+        button.imageHugsTitle = true
+        button.isBordered = ![.navigation, .link, .quiet].contains(role)
+        button.hasDestructiveAction = role == .danger
+        if #available(macOS 26, *) { button.borderShape = .capsule }
+        updateTint(role, on: button)
+    }
+
+    static func updateTint(_ role: WorkspaceButton.Style, on button: NSButton) {
+        // Explicitly remove the tint on disabled actions. Otherwise AppKit
+        // can leave a faded blue label on a blue default button.
+        let prominent = button.isEnabled && (role == .primary || role == .danger)
+        button.bezelColor = prominent ? (role == .danger ? danger : accent) : nil
+        if #available(macOS 26, *) {
+            button.tintProminence = prominent ? .primary : .none
+        }
+        switch role {
+        case .link: button.contentTintColor = button.isEnabled ? actionText : .labelColor
+        case .quiet: button.contentTintColor = .secondaryLabelColor
+        case .navigation: button.contentTintColor = .labelColor
+        default: button.contentTintColor = nil
+        }
+    }
+
+    // Custom sidebar and table selections follow the same window activation
+    // changes as native switches. Moving focus to another field in the same
+    // window must not make the chosen destination look unselected.
+    static func followWindow(_ view: NSView, action: Selector) {
+        let center = NotificationCenter.default
+        for event in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            center.removeObserver(view, name: event, object: nil)
+            if let window = view.window {
+                center.addObserver(view, selector: action, name: event, object: window)
+            }
+        }
+    }
+
+    static func configure(_ picker: NSSegmentedControl) {
+        picker.segmentStyle = .rounded
+        picker.segmentDistribution = .fillEqually
+    }
+
+    static func configureAccessPresets(_ picker: NSSegmentedControl) {
+        configure(picker)
+        picker.controlSize = .large
+        for (index, symbol) in ["eye", "briefcase", "keyboard"].enumerated() {
+            picker.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), forSegment: index)
+        }
+    }
+
+    /// Keep the brand, section labels and navigation rows aligned when
+    /// switching between the workspace and settings at the same height.
+    static func layoutSidebar(in view: NSView, brand: BrandHeader,
+                              groups: [(NSTextField, [WorkspaceButton])]) {
+        let width = view.bounds.width
+        let top = max(view.safeAreaInsets.top, 48)
+        let compact = view.bounds.height - top < 490
+        brand.frame = NSRect(x: 13, y: top, width: width - 26, height: 56)
+        var y = brand.frame.maxY + (compact ? 3 : 14)
+        for (heading, rows) in groups {
+            heading.frame = NSRect(x: 24, y: y, width: width - 42, height: 17)
+            y += 20
+            for button in rows {
+                button.frame = NSRect(x: 10, y: y, width: width - 20, height: navigationHeight)
+                y += navigationHeight + (compact ? 0 : 3)
+            }
+            y += compact ? 7 : 14
+        }
+    }
 
     static func help(_ view: NSView, _ message: String) {
         view.toolTip = message
@@ -151,13 +253,18 @@ struct LocalAccess: Equatable {
 /// Sidebar rows have a separate selection background and trailing shortcut.
 @MainActor class WorkspaceButton: NSButton {
     enum Style { case navigation, primary, secondary, plain, link, quiet, danger }
-    let kind: Style
+    fileprivate(set) var kind: Style
+    override var isEnabled: Bool {
+        didSet {
+            if oldValue != isEnabled { WorkspaceStyle.updateTint(kind, on: self) }
+        }
+    }
     var symbol: String { didSet { updateSymbol() } }
     var chosen = false {
         didSet {
             guard oldValue != chosen else { return }
             setAccessibilitySelected(chosen)
-            contentTintColor = chosen ? .controlAccentColor : .labelColor
+            contentTintColor = chosen ? WorkspaceStyle.selectedText : .labelColor
             font = .systemFont(ofSize: pointSize, weight: chosen ? .semibold : .regular)
             needsDisplay = true
         }
@@ -175,29 +282,13 @@ struct LocalAccess: Equatable {
         self.target = target
         self.action = action
         setButtonType(.momentaryPushIn)
-        bezelStyle = .push
-        imageHugsTitle = true
-        font = .systemFont(ofSize: pointSize)
-        switch kind {
-        case .navigation:
-            isBordered = false
+        if kind == .primary || kind == .secondary { controlSize = .large }
+        if kind == .navigation {
             alignment = .left
-            contentTintColor = .labelColor
             pointSize = 14
-        case .primary, .secondary:
-            controlSize = .large
-            if kind == .primary {
-                bezelColor = .controlAccentColor
-                if #available(macOS 26, *) { tintProminence = .primary }
-            }
-        case .plain: break
-        case .danger:
-            bezelColor = WorkspaceStyle.danger
-            hasDestructiveAction = true
-        case .link, .quiet:
-            isBordered = false
-            contentTintColor = kind == .link ? .linkColor : .secondaryLabelColor
         }
+        font = .systemFont(ofSize: pointSize)
+        WorkspaceStyle.apply(kind, to: self)
         updateSymbol()
         if !title.isEmpty { setAccessibilityLabel(title) }
     }
@@ -216,6 +307,19 @@ struct LocalAccess: Equatable {
         symbolConfiguration = .init(pointSize: kind == .navigation ? 15 : 13, weight: .medium)
     }
 
+    private var activeSelection = true
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard kind == .navigation else { return }
+        WorkspaceStyle.followWindow(self, action: #selector(windowActivity(_:)))
+        activeSelection = window?.isVisible != true || window?.isKeyWindow == true
+    }
+
+    @objc private func windowActivity(_ notification: Notification) {
+        activeSelection = notification.name == NSWindow.didBecomeKeyNotification
+        if chosen { needsDisplay = true }
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         guard !isBordered else { return }
@@ -229,52 +333,31 @@ struct LocalAccess: Equatable {
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }
 
-    // Inactive windows otherwise render the principal action just like a
-    // secondary push button. Keep NSButton's target, keyboard and focus handling.
-    private func drawPrimary() {
-        let color = isEnabled ? bezelColor ?? .controlAccentColor : NSColor.quaternaryLabelColor
-        let fill = isHighlighted && isEnabled ? color.blended(withFraction: 0.18, of: .black) ?? color : color
-        let rect = bounds.insetBy(dx: 1, dy: 1)
-        WorkspaceStyle.box(rect, rect.height / 2, fill)
-        let rgb = fill.usingColorSpace(.sRGB)
-        let light = rgb.map { $0.redComponent * 0.299 + $0.greenComponent * 0.587 + $0.blueComponent * 0.114 } ?? 0
-        let ink: NSColor = isEnabled ? (light > 0.61 ? .black : .white) : .secondaryLabelColor
-        let label = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: pointSize, weight: .semibold), .foregroundColor: ink,
-        ])
-        let icon = WorkspaceStyle.icon(symbol, ink, size: pointSize - 1, weight: .semibold)
-        let offset = icon.map { $0.size.width + 6 } ?? 0
-        let start = (bounds.midX - (label.size().width + offset) / 2).rounded()
-        if let icon {
-            icon.draw(in: NSRect(origin: NSPoint(x: start, y: (bounds.midY - icon.size.height / 2).rounded()), size: icon.size),
-                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        }
-        label.draw(at: .init(x: start + offset, y: (bounds.midY - label.size().height / 2).rounded()))
-    }
-
     override func draw(_ dirtyRect: NSRect) {
-        if kind == .primary || kind == .danger { drawPrimary(); return }
         if isBordered { super.draw(dirtyRect); return }
         if isEnabled && (chosen || hovered || isHighlighted) {
-            let fill = chosen ? WorkspaceStyle.selection : NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.13 : 0.06)
-            WorkspaceStyle.box(bounds, min(12, bounds.height / 2), fill)
+            let selectedFill = activeSelection ? WorkspaceStyle.selection : NSColor.unemphasizedSelectedContentBackgroundColor
+            let fill = chosen ? selectedFill : NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.13 : 0.06)
+            WorkspaceStyle.box(bounds, min(WorkspaceStyle.selectionRadius, bounds.height / 2), fill)
         }
         guard kind == .navigation else { super.draw(dirtyRect); return }
-        let ink: NSColor = !isEnabled ? .disabledControlTextColor : (chosen ? .controlAccentColor : .labelColor)
+        let ink: NSColor = !isEnabled ? .disabledControlTextColor : (chosen && activeSelection ? WorkspaceStyle.selectedText : .labelColor)
         func drawText(_ value: String, _ font: NSFont, _ color: NSColor, x: CGFloat) {
             let text = NSAttributedString(string: value, attributes: [.font: font, .foregroundColor: color])
             text.draw(at: NSPoint(x: x, y: (bounds.midY - text.size().height / 2).rounded()))
         }
-        if let icon = WorkspaceStyle.icon(symbol, ink, size: 15, weight: chosen ? .semibold : .regular) {
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: chosen ? .semibold : .regular)
+            .applying(.init(paletteColors: [ink]))
+        if let icon = image?.withSymbolConfiguration(config) {
             let scale = min(1, 20 / max(icon.size.width, icon.size.height))
             let size = NSSize(width: icon.size.width * scale, height: icon.size.height * scale)
             icon.draw(in: NSRect(x: 22 - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height),
                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
         drawText(title, .systemFont(ofSize: pointSize, weight: chosen ? .semibold : .regular),
-                 ink, x: symbol.isEmpty ? 12 : 40)
+                 ink, x: image == nil ? 12 : 40)
         if !shortcut.isEmpty {
-            drawText(shortcut, .systemFont(ofSize: 11), .secondaryLabelColor, x: bounds.maxX - 33)
+            drawText(shortcut, .systemFont(ofSize: 11), chosen ? ink : .secondaryLabelColor, x: bounds.maxX - 33)
         }
     }
 }

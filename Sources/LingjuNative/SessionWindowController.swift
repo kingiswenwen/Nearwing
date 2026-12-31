@@ -3,11 +3,12 @@ import AppKit
 /// Keep the glass behind related tools and outside the video. AppKit still
 /// handles focus, button tracking and keyboard navigation on the controls.
 @MainActor
-enum MediaToolbar {
+private enum MediaToolbar {
     static func symbol(_ name: String, on button: NSButton) {
         button.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
         button.symbolConfiguration = .init(pointSize: 13, weight: .medium)
         button.imagePosition = .imageLeading
+        button.imageHugsTitle = true
     }
 
     @discardableResult
@@ -39,7 +40,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
     private let surface = VideoSurface(frame: .zero)
     private let liveVideo = LiveVideoActivity()
     private let status = NSTextField(labelWithString: "正在准备连接…")
-    private let closeButton = NSButton(title: "取消", target: nil, action: nil)
+    private let closeButton = WorkspaceButton("取消", kind: .plain)
     private let message = NSTextField(wrappingLabelWithString: "正在连接…")
     private let waitingSymbol = NSImageView()
     private let displays = NSPopUpButton()
@@ -62,9 +63,9 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
     private var metrics = SessionMetrics()
     private var ended: ConnectionSnapshot?
     private var inspector: ConnectionPanel?
-    private let statsButton = NSButton(title: "诊断", target: nil, action: nil)
-    private let dragButton = NSButton(title: "两点拖选", target: nil, action: nil)
-    private let shortcutButton = NSButton(title: "快捷键", target: nil, action: nil)
+    private let statsButton = WorkspaceButton("诊断", symbol: "waveform.path.ecg", kind: .plain)
+    private let dragButton = WorkspaceButton("两点拖选", kind: .plain)
+    private let shortcutButton = WorkspaceButton("快捷键", kind: .plain)
     private weak var shortcutMenu: NSMenu?
     private var gesture = ""
     private var initialFlushes = 0
@@ -166,7 +167,6 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         statsButton.target = self
         statsButton.action = #selector(openDiagnostics)
         WorkspaceStyle.help(statsButton, "打开本次连接的统计，查看网络、画面和声音。打开时会暂停键鼠。")
-        MediaToolbar.symbol("waveform.path.ecg", on: statsButton)
         dragButton.target = self
         dragButton.action = #selector(twoPointDrag)
         dragButton.refusesFirstResponder = true
@@ -176,8 +176,6 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         shortcutButton.refusesFirstResponder = true
         shortcutButton.setAccessibilityIdentifier("session-remote-shortcuts")
         WorkspaceStyle.help(shortcutButton, "把组合键发给对方的 Mac。想在远端切换应用、关闭窗口时从这里选择。")
-        closeButton.hasDestructiveAction = true
-        closeButton.contentTintColor = WorkspaceStyle.danger
         WorkspaceStyle.help(closeButton, "取消本次连接并关闭窗口，对方不会获得本机的控制权。")
         toggle.setAccessibilityIdentifier("session-toggle-input")
         text.setAccessibilityIdentifier("session-input-text")
@@ -194,7 +192,9 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         WorkspaceStyle.help(displays, "查看对方允许共享的屏幕。一般保持当前屏幕，切换时会暂停键鼠。")
         displays.addItem(withTitle: "显示器")
         displays.lastItem?.toolTip = "等待对方允许共享屏幕。"
-        displays.widthAnchor.constraint(equalToConstant: 182).isActive = true
+        displays.widthAnchor.constraint(greaterThanOrEqualToConstant: 182).isActive = true
+        displays.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        displays.setContentCompressionResistancePriority(.required, for: .horizontal)
         soundButton.target = self
         soundButton.action = #selector(showSound)
         soundButton.refusesFirstResponder = true
@@ -305,7 +305,8 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         message.isHidden = false
         waitingSymbol.isHidden = false
         message.stringValue = "正在连接…"
-        closeButton.title = "取消"
+        closeButton.rename("取消")
+        WorkspaceStyle.apply(.plain, to: closeButton)
         WorkspaceStyle.help(closeButton, "取消这次连接并关闭窗口，之后仍可重新发起。")
         status.stringValue = "正在验证对方身份与加密连接"
         loop = Task { [weak self, reader = child.reader] in
@@ -343,7 +344,8 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         clearConnection()
         onPresence?(DevicePresence(after: error))
         window?.title = alias + " · 网络中断"
-        closeButton.title = "取消重连"
+        closeButton.rename("取消重连")
+        WorkspaceStyle.apply(.plain, to: closeButton)
         WorkspaceStyle.help(closeButton, "停止倒计时并关闭窗口，不再自动连接。")
         status.stringValue = request.trusted
             ? "重连将重新验证配对，键鼠需手动启用。" : "已暂停键鼠和剪贴板。重连需重新验证，仅恢复查看。"
@@ -419,7 +421,8 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
             status.stringValue = "已断开"
         }
         window?.title = alias + " · 已断开"
-        closeButton.title = "关闭"
+        closeButton.rename("关闭")
+        WorkspaceStyle.apply(.plain, to: closeButton)
         WorkspaceStyle.help(closeButton, "关闭已结束的会话窗口。下次连接需要重新验证。")
     }
 
@@ -496,13 +499,14 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         updateChrome()
         toggle.isEnabled = mayControl
         toggle.title = controlling ? "暂停键鼠" : "启用键鼠"
-        toggle.contentTintColor = controlling ? .controlAccentColor : nil
+        toggle.contentTintColor = controlling ? WorkspaceStyle.accent : nil
         WorkspaceStyle.help(toggle, controlling
             ? "点这里或按 Control + Option + Esc 暂停转发键鼠。画面会保留，剪贴板同步要单独停止。"
             : "建议先只看画面。需要操作且对方同意后再启用，键鼠会发给远端。移开焦点或按 Control + Option + Esc 暂停。")
         dragButton.isHidden = !controlling
         dragButton.isEnabled = controlling && mayControl
-        dragButton.title = surface.twoPointActive ? "取消拖选" : "两点拖选"
+        let dragTitle = surface.twoPointActive ? "取消拖选" : "两点拖选"
+        if dragButton.title != dragTitle { dragButton.rename(dragTitle) }
         WorkspaceStyle.help(dragButton, surface.twoPointActive
             ? "取消这次拖选并恢复普通点按，也可以按 Esc。"
             : "拖不准时再用。依次点起点和终点，远端会从头拖到尾。按 Esc 取消。")
@@ -525,7 +529,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         let clipboardHelp = [syncLabel, clipboardSync?.receiptSummary, exchange.help].compactMap { $0 }.joined(separator: "\n")
         WorkspaceStyle.help(clipboardButton, clipboardHelp)
         clipboardButton.isEnabled = exchange != .waiting
-        clipboardButton.contentTintColor = exchange == .incoming || exchange == .incomingFallback ? .controlAccentColor : nil
+        clipboardButton.contentTintColor = exchange == .incoming || exchange == .incomingFallback ? WorkspaceStyle.accent : nil
         videoMenu.isEnabled = scope != nil
         for action in DesktopAction.allCases {
             let entry = videoMenu.menu?.item(withTag: action.rawValue)
@@ -985,7 +989,8 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
             route = metrics.snapshot().route
             onPresence?(.online)
             message.stringValue = "已获授权，等待画面…"
-            closeButton.title = "断开"
+            closeButton.rename("断开")
+            WorkspaceStyle.apply(.danger, to: closeButton)
             WorkspaceStyle.help(closeButton, "立即结束桌面连接，同时停止键鼠、声音和剪贴板同步。")
             updateControls()
         case .capabilities(let value):

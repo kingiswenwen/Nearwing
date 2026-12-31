@@ -25,18 +25,10 @@ import AppKit
     override func layout() {
         super.layout()
         let width = bounds.width
-        brand.frame = NSRect(x: 13, y: safeAreaInsets.top, width: width - 26, height: 56)
-        var y = brand.frame.maxY + 14
         let split = SettingsPane.display.rawValue
-        for (heading, rows) in [(connection, buttons[..<split]), (preferences, buttons[split...])] {
-            heading.frame = NSRect(x: 24, y: y, width: width - 42, height: 17)
-            y += 20
-            for button in rows {
-                button.frame = NSRect(x: 10, y: y, width: width - 20, height: WorkspaceStyle.navigationHeight)
-                y += 37
-            }
-            y += 14
-        }
+        WorkspaceStyle.layoutSidebar(in: self, brand: brand, groups: [
+            (connection, Array(buttons[..<split])), (preferences, Array(buttons[split...]))
+        ])
         badge.frame = NSRect(x: 24, y: bounds.height - 41, width: width - 42, height: 20)
     }
 }

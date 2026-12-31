@@ -85,7 +85,7 @@ struct ConnectionProblemDescription {
 @MainActor
 final class ConnectionProblem: NSView {
     let problem: ConnectionProblemDescription
-    let actionButton = NSButton(title: "", target: nil, action: nil)
+    let actionButton: WorkspaceButton
     var onChoose: ((ConnectionAction) -> Void)?
     private let icon = NSImageView()
     private let heading = NSTextField(labelWithString: "")
@@ -94,11 +94,12 @@ final class ConnectionProblem: NSView {
 
     init(error: Error, registration: String? = nil) {
         problem = ConnectionProblemDescription(error, registration: registration)
+        actionButton = WorkspaceButton(problem.action.label, kind: .primary)
         super.init(frame: .zero)
         icon.image =
             NSImage(systemSymbolName: problem.symbol, accessibilityDescription: nil)
             ?? NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: nil)
-        icon.contentTintColor = .controlAccentColor
+        icon.contentTintColor = WorkspaceStyle.accent
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.setAccessibilityElement(false)
         heading.font = WorkspaceStyle.heading
@@ -109,9 +110,6 @@ final class ConnectionProblem: NSView {
         info.alignment = .center
         info.stringValue = problem.detail
         info.toolTip = problem.detail
-        actionButton.title = problem.action.label
-        actionButton.controlSize = .large
-        actionButton.bezelColor = .controlAccentColor
         WorkspaceStyle.help(actionButton, problem.action.help)
         actionButton.target = self
         actionButton.action = #selector(chosen)
@@ -143,12 +141,13 @@ final class ConnectionProblem: NSView {
         let compact = bounds.height < height + 168
         let symbol: CGFloat = compact ? 32 : 48
         let gap: CGFloat = compact ? 8 : 16
-        let y = max(0, floor((bounds.height - (symbol + gap + 32 + 6 + height + gap + 40)) / 2))
+        let buttonHeight = WorkspaceStyle.actionHeight
+        let y = max(0, floor((bounds.height - (symbol + gap + 32 + 6 + height + gap + buttonHeight)) / 2))
         let x = bounds.midX
         icon.frame = NSRect(x: x - symbol / 2, y: y, width: symbol, height: symbol)
         heading.frame = NSRect(x: x - width / 2, y: icon.frame.maxY + gap, width: width, height: 32)
         info.frame = NSRect(x: x - width / 2, y: heading.frame.maxY + 6, width: width, height: height)
-        actionButton.frame = NSRect(x: x - buttonWidth / 2, y: info.frame.maxY + gap, width: buttonWidth, height: 40)
+        actionButton.frame = NSRect(x: x - buttonWidth / 2, y: info.frame.maxY + gap, width: buttonWidth, height: buttonHeight)
     }
 
     override func draw(_ dirtyRect: NSRect) {
