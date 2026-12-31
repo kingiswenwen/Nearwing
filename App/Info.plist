@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key><string>Nearwing</string>
+  <key>CFBundleIconFile</key><string>Nearwing</string>
+  <key>CFBundleIconName</key><string>Nearwing</string>
+  <key>CFBundleName</key><string>Nearwing</string>
+  <key>CFBundleDisplayName</key><string>邻翼远程 Nearwing</string>
+  <key>CFBundleIdentifier</key><string>com.nearwing.desktop</string>
+  <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.lingju.server-profile</string>
+      <key>UTTypeDescription</key><string>邻翼远程 Nearwing 服务器配置</string>
+      <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>lingju</string></array></dict>
+    </dict>
+  </array>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>邻翼远程 Nearwing 服务器配置</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key><array><string>local.lingju.server-profile</string></array>
+    </dict>
+  </array>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.18.0</string>
+  <key>CFBundleVersion</key><string>62</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>在你启动网络检查时读取网关是否响应，或连接你指定的本地设备。不会自动建立端口映射。</string>
+  <key>NSScreenCaptureUsageDescription</key><string>本机自测只预览选中的窗口。开启被控且连接获准后，邻翼远程会把你指定的屏幕加密传给远端，不保存录像。另行同意后可共享系统声音，不含麦克风。</string>
+  <key>NSAudioCaptureUsageDescription</key><string>仅在本机允许且对方请求时共享系统声音。无人值守可单独授权，不采集麦克风，不保存音频。</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHumanReadableCopyright</key><string>邻翼远程 Nearwing · macOS 远程桌面</string>
+</dict>
+</plist>

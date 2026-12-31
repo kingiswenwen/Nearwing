@@ -1,0 +1,51 @@
+name: 报告问题
+description: 说明哪里没有正常工作，以及当时执行了什么操作。
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这里的内容会公开显示。疑似安全漏洞请按[安全政策](https://github.com/kingiswenwen/Nearwing/security/policy)私下报告。
+        请隐藏设备 ID、地址、个人路径与文稿。请勿粘贴密码、密钥、配置文件或完整日志。
+  - type: input
+    id: versions
+    attributes:
+      label: 使用的版本
+      description: 填写邻翼远程版本和构建号、macOS 版本。如果两端不同，请分别填写。
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 问题出现在哪里？
+      options:
+        - 主窗口或设置
+        - 离线预览或本机性能
+        - 按地址连接
+        - 按设备 ID 连接
+        - 被控设置或共享提示
+        - 文件传输
+        - 安装或构建
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何重现？
+      description: 按顺序列出步骤，注明发生在哪一端，以及每次都会出现还是偶尔出现。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你期望看到什么？
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: 实际发生了什么？
+      description: 可附上已遮挡私人信息的局部截图或一小段错误提示。
+    validations:
+      required: true

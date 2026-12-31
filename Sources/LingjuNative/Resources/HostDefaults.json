@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "mode": "ask",
+  "resolution": "automatic",
+  "input": false,
+  "resume": false,
+  "keepAwake": false,
+  "exchange": {
+    "clipboard": false,
+    "files": false,
+    "audio": false,
+    "autoClipboard": false,
+    "unattendedAudio": false
+  }
+}

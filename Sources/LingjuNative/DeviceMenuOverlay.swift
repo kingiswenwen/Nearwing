@@ -1,0 +1,118 @@
+import AppKit
+
+@MainActor final class DeviceMenuButton: WorkspaceButton {
+    weak var presentedMenu: DeviceMenuOverlay? {
+        didSet { setAccessibilityExpanded(presentedMenu != nil) }
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard isEnabled, window != nil, !isHiddenOrHasHiddenAncestor else { return false }
+        if presentedMenu == nil { _ = sendAction(action, to: target) }
+        return presentedMenu != nil
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let presentedMenu else { return accessibilityPerformShowMenu() }
+        presentedMenu.dismiss()
+        return true
+    }
+}
+
+// Keep the menu in the home window, outside the table's clipped, reusable cells.
+// The same NSMenu supplies the commands, enabled states and device snapshots for right-click.
+@MainActor final class DeviceMenuOverlay: NSView {
+    let panel = WorkspaceStyle.card()
+    private(set) var buttons: [WorkspaceButton] = []
+    private let commands: NSMenu
+    private weak var anchor: DeviceMenuButton?
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    init(menu: NSMenu, anchor: DeviceMenuButton, in workspace: WorkspaceView) {
+        commands = menu
+        self.anchor = anchor
+        super.init(frame: workspace.bounds)
+        panel.titlePosition = .noTitle
+        panel.contentViewMargins = .zero
+        panel.setAccessibilityElement(true)
+        panel.setAccessibilityRole(.menu)
+        panel.setAccessibilityLabel(menu.title)
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 14
+        shadow.shadowOffset = NSSize(width: 0, height: -4)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.24)
+        panel.wantsLayer = true
+        panel.shadow = shadow
+
+        let width: CGFloat = 204
+        let height = menu.items.reduce(CGFloat(12)) { $0 + ($1.isSeparatorItem ? 9 : 32) }
+        let rect = anchor.convert(anchor.bounds, to: workspace)
+        let y = rect.maxY + 4 + height <= bounds.maxY - 8 ? rect.maxY + 4 : rect.minY - height - 4
+        panel.frame = NSRect(x: rect.maxX - width, y: y, width: width, height: height)
+        addSubview(panel)
+
+        // NSBox content coordinates have their origin at the bottom left.
+        var top = height - 7
+        for (index, item) in menu.items.enumerated() {
+            if item.isSeparatorItem {
+                let rule = NSBox(frame: NSRect(x: 12, y: top - 5, width: width - 26, height: 1))
+                rule.boxType = .separator
+                panel.contentView?.addSubview(rule)
+                top -= 9
+                continue
+            }
+            let button = WorkspaceButton(item.title, kind: .navigation, target: self, action: #selector(choose(_:)))
+            button.frame = NSRect(x: 5, y: top - 32, width: width - 12, height: 32)
+            button.tag = index
+            button.isEnabled = item.isEnabled
+            button.symbol = item.image?.name() ?? ""
+            button.pointSize = 13
+            if let tip = item.toolTip { WorkspaceStyle.help(button, tip) }
+            button.setAccessibilityRole(.menuItem)
+            panel.contentView?.addSubview(button)
+            buttons.append(button)
+            top -= 32
+        }
+        anchor.presentedMenu = self
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    func dismiss() {
+        guard let workspace = superview as? WorkspaceView else { return }
+        workspace.deviceMenu = nil
+        anchor?.presentedMenu = nil
+        NSAccessibility.post(element: panel, notification: .uiElementDestroyed)
+        if window?.firstResponder === self { window?.makeFirstResponder(workspace.table) }
+        removeFromSuperview()
+    }
+
+    @objc private func choose(_ sender: NSButton) {
+        guard superview != nil, sender.isEnabled else { return }
+        dismiss()
+        commands.performActionForItem(at: sender.tag)
+    }
+
+    override func mouseDown(with event: NSEvent) { dismiss() }
+    override func rightMouseDown(with event: NSEvent) { dismiss() }
+    override func scrollWheel(with event: NSEvent) { dismiss() }
+    override func cancelOperation(_ sender: Any?) { dismiss() }
+
+    override func keyDown(with event: NSEvent) {
+        let enabled = buttons.filter(\.isEnabled)
+        let current = enabled.firstIndex(where: \.chosen)
+        switch event.keyCode {
+        case 53: dismiss()
+        case 36, 76, 49:
+            if let current, !event.isARepeat { choose(enabled[current]) }
+        case 125, 126, 48:
+            guard !enabled.isEmpty else { return }
+            let back = event.keyCode == 126 || (event.keyCode == 48 && event.modifierFlags.contains(.shift))
+            let next = back ? (current ?? 0) - 1 : (current ?? -1) + 1
+            let index = (next + enabled.count) % enabled.count
+            for button in enabled { button.chosen = button === enabled[index] }
+            NSAccessibility.post(element: enabled[index], notification: .focusedUIElementChanged)
+        default: super.keyDown(with: event)
+        }
+    }
+}

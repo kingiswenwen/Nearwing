@@ -1,0 +1,285 @@
+import AppKit
+import Testing
+
+@testable import LingjuNative
+
+@MainActor
+struct SettingsWindowTests {
+    @Test func loadingAnAudioProfileAndChangingAnotherSwitchPreservesPairedOptOut() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SettingsStore(file: dir.appendingPathComponent("settings.json"))
+        var saved = try ClientSettings.defaults()
+        saved.access = .init(input: true, clipboard: true, files: false, audio: true,
+                             autoClipboard: false, pairedAudio: false)
+        try store.save(saved)
+        let panel = try SettingsWindowController(store: store)
+        defer { panel.close() }
+        panel.select(.permissions)
+        let root = try #require(panel.window?.contentView)
+        func switches(_ view: NSView) -> [NSSwitch] {
+            view.subviews.compactMap { $0 as? NSSwitch } + view.subviews.flatMap(switches)
+        }
+        let items = switches(root)
+        let audio = try #require(items.first { $0.accessibilityLabel() == "配对连接请求声音" })
+        let sync = try #require(items.first { $0.accessibilityLabel() == "双向自动同步文本" })
+        #expect(!panel.hasChanges && audio.state == .off && audio.isEnabled)
+        sync.state = .on
+        _ = sync.sendAction(sync.action, to: sync.target)
+        try panel.persist()
+        let updated = try store.load()
+        #expect(updated.access.syncsText && updated.access.audio && !updated.access.playsPairedAudio)
+        let diff = SettingsDiff.describe(from: saved, to: updated)
+        #expect(diff.contains("双向自动同步文本") && !diff.contains("配对连接请求声音"))
+        audio.state = .on
+        #expect(try SettingsDiff.describe(from: updated, to: panel.draft()).contains("配对连接请求声音"))
+    }
+
+    @Test func editPreviewSaveReloadAndClear() throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SettingsStore(file: folder.appendingPathComponent("settings.json"))
+        let controller = try SettingsWindowController(store: store)
+        #expect(!controller.hasChanges)
+        let profile = ServerProfile(
+            idServer: "desk.example.test:23116", relayServer: "relay.example.test:23117",
+            publicKey: Data(1...32).base64EncodedString())
+        controller.preview(profile)
+        #expect(controller.hasChanges)
+        #expect(try store.load().server == nil)
+        #expect(try controller.draft().server == profile)
+        try controller.persist()
+        let another = try SettingsWindowController(store: store)
+        #expect(try another.draft().server == profile)
+        another.preview(nil)
+        #expect(try store.load().server == profile)
+        try another.persist()
+        #expect(try store.load().server == nil)
+        controller.preview(nil)
+        #expect(throws: SettingsIssue.changedOnDisk) { try controller.persist() }
+    }
+
+    @Test func automaticCodecExplains60FPSWithoutChangingTheSavedChoice() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let controller = try SettingsWindowController(store: .init(file: root.appendingPathComponent("settings.json")))
+        defer { controller.close() }
+        controller.select(.display)
+        func picker(in view: NSView) -> NSPopUpButton? {
+            if let choice = view as? NSPopUpButton, choice.itemTitles.contains("H.265") { return choice }
+            for child in view.subviews {
+                if let item = picker(in: child) { return item }
+            }
+            return nil
+        }
+        let content = try #require(controller.window?.contentView)
+        let codec = try #require(picker(in: content))
+        #expect(codec.titleOfSelectedItem == "自动")
+        #expect(codec.toolTip?.contains("60 FPS") == true)
+        #expect(codec.toolTip?.contains("H.265") == true)
+        #expect(try controller.draft().display.maxFPS == 30)
+        codec.selectItem(withTitle: "H.264")
+        #expect(try controller.draft().display.codec == .h264)
+        codec.selectItem(withTitle: "H.265")
+        #expect(try controller.draft().display.codec == .h265)
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+
+    @Test func panesFitAndDefaultsRoundTrip() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let controller = try SettingsWindowController(
+            store: .init(file: root.appendingPathComponent("settings.json")))
+        let window = try #require(controller.window)
+        let content = try #require(window.contentView)
+        for page in SettingsPane.allCases {
+            controller.select(page)
+            content.layoutSubtreeIfNeeded()
+            #expect(!controller.hasChanges)
+            #expect(try controller.draft() == ClientSettings.defaults())
+            #expect(controller.panelFits)
+        }
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+}
+
+extension SettingsWindowTests {
+    @Test func previewPreviousSettingsRequiresSaveAndRejectsStaleBackups() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SettingsStore(file: dir.appendingPathComponent("settings.json"))
+        var a = try ClientSettings.defaults()
+        a.server = ServerProfile(
+            idServer: "before.example.test", relayServer: "", publicKey: Data(1...32).base64EncodedString())
+        a.display.maxFPS = 45
+        try store.save(a)
+        var b = a
+        b.display.maxFPS = 60
+        try store.save(b, replacing: a)
+        let controller = try SettingsWindowController(store: store)
+        defer { controller.close() }
+        let preview = try #require(try store.previous())
+        try controller.previewPrevious(preview)
+        #expect(try controller.draft() == a)
+        #expect(try store.load() == b)
+        try controller.persist()
+        #expect(try store.load() == a && store.previous() == b)
+        #expect(throws: SettingsIssue.changedOnDisk) { try controller.previewPrevious(preview) }
+    }
+}
+
+extension SettingsWindowTests {
+    @Test func h264SettingPersistsAndOlderProfilesRoundTripWithoutChangingTheirDigest() throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SettingsStore(file: folder.appendingPathComponent("settings.json"))
+        let current = try ClientSettings.defaults()
+        #expect(current.display.h264LowLatency == true)
+        var older = current
+        older.server = ServerProfile(
+            idServer: "example.test", relayServer: "",
+            publicKey: Data(1...32).base64EncodedString())
+        older.display.h264LowLatency = nil
+        try store.save(older)
+        let controller = try SettingsWindowController(store: store)
+        defer { controller.close() }
+        controller.select(.display)
+        let root = try #require(controller.window?.contentView)
+        root.layoutSubtreeIfNeeded()
+        #expect(controller.panelFits)
+        #expect(!controller.hasChanges)
+        let original = try controller.draft()
+        #expect(original.display.prefersH264LowLatency && original.display.h264LowLatency == nil)
+        #expect(try SettingsJSON.encode(original) == SettingsJSON.encode(older))
+        func findSwitch(_ view: NSView) -> NSSwitch? {
+            if let item = view as? NSSwitch, item.accessibilityLabel() == "H.264 低延迟" { return item }
+            for subview in view.subviews {
+                if let found = findSwitch(subview) { return found }
+            }
+            return nil
+        }
+        let toggle = try #require(findSwitch(root))
+        #expect(toggle.state == .on && toggle.isEnabled)
+        toggle.state = .off
+        let draft = try controller.draft()
+        #expect(draft.display.h264LowLatency == false)
+        #expect(SettingsDiff.describe(from: original, to: draft).contains("H.264 低延迟"))
+        #expect(try store.load() == original)
+        try controller.persist()
+        #expect(try store.load() == draft)
+        #expect(try store.previous() == original)
+        let second = try SettingsWindowController(store: store)
+        defer { second.close() }
+        #expect(try !second.draft().display.prefersH264LowLatency)
+    }
+}
+
+extension SettingsWindowTests {
+    @Test func importingSameAddressesAndKeyRestoresRegistrationAndCapWithoutAlteringInput() throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SettingsStore(file: folder.appendingPathComponent("settings.json"))
+        var local = try ClientSettings.defaults()
+        local.server = ServerProfile(idServer: "id.example.test:31116", relayServer: "relay.example.test:31117",
+                                     publicKey: Data(1...32).base64EncodedString())
+        local.access.input = true
+        try store.save(local)
+        var source = local
+        source.server?.directoryProtocol = .rustDeskOSS
+        source.server?.relayVideoKbps = 900
+        source.access.input = false
+        let profile = try ServerProfile.preview(source.shareServer())
+        let window = try SettingsWindowController(store: store)
+        defer { window.close() }
+        window.preview(profile)
+        #expect(window.hasChanges && profile.comparisonCode != local.server?.comparisonCode)
+        #expect(try store.load() == local)
+        try window.persist()
+        let reopened = try SettingsWindowController(store: store)
+        defer { reopened.close() }
+        let saved = try reopened.draft()
+        #expect(saved.access.input && saved.server == profile)
+        #expect(try store.previous() == local)
+        let device = try Device(id: "723516840", alias: "测试")
+        let viewer = try ViewerRequest(device, saved)
+        let host = try HostBootstrap(settings: source, record: HostRecord.create(for: source))
+        #expect(viewer.directoryProtocol == .rustDeskOSS && host.route.directoryProtocol == viewer.directoryProtocol)
+        #expect(host.relayVideoKbps == saved.server?.relayVideoKbps)
+        #expect(try ServerExchange.decode(ServerExchange.code(saved)).comparisonCode == profile.comparisonCode)
+    }
+}
+
+extension SettingsWindowTests {
+    @Test func settingsRowsExplainChoicesAndRemainReachableAtMinimumSize() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SettingsStore(file: directory.appendingPathComponent("settings.json"))
+        let controller = try SettingsWindowController(store: store)
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        let root = try #require(window.contentView)
+        let body = try #require(root.subviews.compactMap { $0 as? NSScrollView }.first)
+        func controls(in view: NSView) -> [NSControl] {
+            if let field = view as? NSTextField { return field.isEditable ? [field] : [] }
+            if let button = view as? NSButton { return [button] }
+            if let toggle = view as? NSSwitch { return [toggle] }
+            return view.subviews.flatMap { controls(in: $0) }
+        }
+        let initial = window.frame.size
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            if appearance == .darkAqua {
+                body.scrollerStyle = .legacy
+                body.autohidesScrollers = false
+            }
+            for size in [window.minSize, initial] {
+                window.setContentSize(size)
+                for pane in SettingsPane.allCases {
+                    controller.select(pane)
+                    root.layoutSubtreeIfNeeded()
+                    let document = try #require(body.documentView)
+                    #expect(controller.panelFits && body.contentView.bounds.minY == 0)
+                    #expect(!body.hasHorizontalScroller)
+                    let rows = controls(in: document)
+                    #expect(!rows.isEmpty)
+                    let fixed = root.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+                    #expect(fixed.contains { $0.title == "保存设置" })
+                    for control in fixed + rows {
+                        let help = try #require(control.toolTip)
+                        #expect(!help.isEmpty && control.accessibilityHelp() == help)
+                        if control is NSSwitch { #expect(help.contains("建议")) }
+                        if let menu = control as? NSPopUpButton {
+                            #expect(menu.itemArray.allSatisfy { $0.toolTip?.isEmpty == false })
+                        }
+                    }
+                    for control in fixed {
+                        #expect(root.bounds.contains(control.frame) && !control.frame.intersects(body.frame))
+                    }
+                    for control in rows {
+                        let rect = control.convert(control.bounds, to: document)
+                        #expect(!rect.isEmpty && document.bounds.contains(rect))
+                        let parent = try #require(control.superview)
+                        let captions = parent.subviews.compactMap { $0 as? NSTextField }.filter { $0 !== control }
+                        for caption in captions {
+                            #expect(!caption.frame.intersects(control.frame))
+                            let available = NSRect(x: 0, y: 0, width: caption.frame.width, height: 1000)
+                            let height = try #require(caption.cell?.cellSize(forBounds: available).height)
+                            #expect(height <= caption.bounds.height + 1)
+                        }
+                    }
+                    let last = try #require(rows.last)
+                    last.scrollToVisible(last.bounds)
+                    #expect(body.documentVisibleRect.contains(last.convert(last.bounds, to: document)))
+                    #expect(!controller.hasChanges)
+                }
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: store.file.path))
+    }
+}

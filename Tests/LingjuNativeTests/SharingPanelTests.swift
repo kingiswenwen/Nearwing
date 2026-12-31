@@ -1,0 +1,102 @@
+import AppKit
+import Testing
+
+@testable import LingjuNative
+
+@MainActor struct SharingPanelTests {
+    private func checkOverlay(_ root: NSView) {
+        root.layoutSubtreeIfNeeded()
+        let views = root.subviews.filter { !$0.isHidden }
+        for (index, item) in views.enumerated() {
+            #expect(root.bounds.contains(item.frame))
+            for next in views.dropFirst(index + 1) {
+                #expect(!item.frame.intersects(next.frame))
+            }
+            if let field = item as? NSTextField {
+                let bounds = NSRect(x: 0, y: 0, width: field.frame.width, height: 1_000)
+                #expect((field.cell?.cellSize(forBounds: bounds).height ?? .infinity) <= field.frame.height)
+            }
+            if let button = item as? NSButton {
+                #expect(button.intrinsicContentSize.width <= button.frame.width)
+                #expect(button.toolTip?.isEmpty == false && button.accessibilityHelp() == button.toolTip)
+            }
+        }
+    }
+
+    @Test func desktopApprovalAndSharingKeepLongPeerNamesAndPermissionsVisible() throws {
+        _ = NSApplication.shared
+        let panel = HostSessionPanel()
+        defer { panel.close() }
+        let root = try #require(panel.window?.contentView)
+        let request = HostOffer(token: 2, peer: String(repeating: "示例", count: 32), input: true,
+            automatic: false, direct: true, codec: .h264, fps: 30, quality: .balanced,
+            clipboard: true, audio: true, autoClipboard: true)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            panel.window?.appearance = NSAppearance(named: appearance)
+            panel.configure(request, pending: true, control: true, count: 16)
+            checkOverlay(root)
+            let audio = try #require(root.subviews.compactMap { $0 as? NSButton }
+                .first { $0.accessibilityIdentifier() == "host-approve-audio" })
+            #expect(audio.state == .off && audio.toolTip?.contains("建议关闭") == true)
+            panel.configure(request, pending: false, control: true, index: 15, count: 16, audio: true)
+            panel.updateExchange(enabled: false, available: false, syncing: true)
+            checkOverlay(root)
+            #expect(panel.canDecline && panel.window?.isVisible == false)
+        }
+    }
+
+    @Test func longFileOfferKeepsDestinationAndDeclineOnscreenWithoutOpeningAPicker() throws {
+        _ = NSApplication.shared
+        let vault = MemorySecrets()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let host = HostCoordinator(storage: HostStore(store: .init(file: file), secrets: vault))
+        let panel = HostFilePanel(host: host)
+        defer { panel.dismiss() }
+        let root = try #require(panel.window?.contentView)
+        var request = HostFileSession(token: 32, peer: String(repeating: "电脑", count: 32), direct: false)
+        panel.update(request)
+        checkOverlay(root)
+        _ = try request.choose(source: nil)
+        let name = String(repeating: "a", count: 250) + ".txt"
+        let ready = #"{"kind":"fileReady","token":32,"direction":"upload"}"#
+        let offer = #"{"kind":"fileIncoming","token":32,"name":"\#(name)","job":3,"size":5}"#
+        for event in [ready, offer] {
+            try request.handle(HostNotice.parse(Data(event.utf8)))
+            panel.update(request)
+            checkOverlay(root)
+        }
+        #expect(panel.canChooseDestination && panel.window?.attachedSheet == nil)
+        #expect(vault.reads == 0 && !host.enabled)
+    }
+
+    @Test func minimumTransferWindowExplainsEmptyStatesAndOnlyConfirmsAnExplicitReceipt() throws {
+        _ = NSApplication.shared
+        let panel = TransferWindowController(alias: "示例")
+        defer { panel.close() }
+        let window = try #require(panel.window)
+        let root = try #require(window.contentView)
+        window.setContentSize(window.contentMinSize)
+        func verify(_ caption: String) {
+            root.layoutSubtreeIfNeeded()
+            let labels = root.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden }
+            #expect(labels.contains { $0.stringValue == caption })
+            for label in labels { #expect(root.bounds.contains(label.frame)) }
+            let buttons = root.subviews.compactMap { $0 as? NSStackView }.flatMap(\.arrangedSubviews)
+                .compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+            #expect(!buttons.isEmpty)
+            for button in buttons {
+                #expect(root.bounds.contains(button.convert(button.bounds, to: root)))
+                #expect(button.toolTip?.isEmpty == false && button.accessibilityHelp() == button.toolTip)
+            }
+        }
+        verify("等待对方允许文件传输")
+        let list = #"{"state":"list","epoch":1,"directory":"/","atRoot":true,"direction":"upload","entries":[]}"#
+        try panel.update(.files(TransferNotice.parse(Data(list.utf8))))
+        verify("对方同意接收一个文件")
+        let progress = #"{"state":"progress","completed":10,"total":10}"#
+        try panel.update(.files(TransferNotice.parse(Data(progress.utf8))))
+        #expect(panel.statusText.contains("等待双方确认"))
+        try panel.update(.files(TransferNotice.parse(Data(#"{"state":"done"}"#.utf8))))
+        verify("文件已传完")
+    }
+}

@@ -1,0 +1,39 @@
+[package]
+name = "lingju-core"
+version = "0.18.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+# Exact upstream subsets under vendor/rustdesk, with their original licence.
+[package.metadata.rustdesk]
+repository = "https://github.com/rustdesk/rustdesk.git"
+tag = "1.5.5"
+revision = "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf"
+connection = "src/ui_session_interface.rs:101-153"
+image = "libs/scrap/src/common/mod.rs:60-103"
+message = "libs/base/protos/message.proto"
+
+[features]
+fixtures = []
+
+[dependencies]
+bytes = "=1.11.1"
+protobuf = { version = "=3.7.2", features = ["with-bytes"] }
+
+[build-dependencies]
+protobuf-codegen = "=3.7.2"
+
+# Preserve proc-macro dylib layout for dyld on macOS. Swift strips unused
+# sections from the final executable at link time.
+[profile.dev]
+strip = "none"
+
+[profile.release]
+strip = "none"
+lto = "thin"
+codegen-units = 1
+panic = "abort"

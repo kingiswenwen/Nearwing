@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+# Preserve upstream files byte-for-byte for the vendor checksum check.
+Core/vendor/rustdesk/* -text !eol

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "family": "ipv4",
+  "privateOnly": true,
+  "address": "",
+  "remotePort": "",
+  "localPort": "",
+  "testOnly": true,
+  "testMinutes": 5,
+  "input": false,
+  "resolution": "p1080"
+}

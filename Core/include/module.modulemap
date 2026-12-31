@@ -1,0 +1,5 @@
+module CLingju {
+    header "lingju.h"
+    header "peer_interface.h"
+    export *
+}

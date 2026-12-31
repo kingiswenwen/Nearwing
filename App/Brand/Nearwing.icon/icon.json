@@ -1,0 +1,60 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.94510,0.98431,1.00000,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Exchange",
+      "layers": [
+        {
+          "name": "Exchange",
+          "image-name": "Exchange.svg",
+          "position": {
+            "scale": 1.045,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Laptop",
+      "layers": [
+        {
+          "name": "Laptop",
+          "image-name": "Laptop.svg",
+          "position": {
+            "scale": 1.045,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Desktop",
+      "layers": [
+        {
+          "name": "Desktop",
+          "image-name": "Desktop.svg",
+          "position": {
+            "scale": 1.045,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

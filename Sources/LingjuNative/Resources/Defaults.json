@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "deviceName": "",
+  "connection": {
+    "strategy": "preferDirect",
+    "ipv6": true,
+    "reconnect": true,
+    "proxy": "direct",
+    "socks5": ""
+  },
+  "display": {
+    "quality": "balanced",
+    "codec": "automatic",
+    "maxFPS": 30,
+    "maxKbps": 0,
+    "chroma444": false,
+    "scale": "fit",
+    "screen": 0,
+    "h264LowLatency": true,
+    "autoHideBars": true,
+    "smoothPlayback": false
+  },
+  "access": {
+    "input": false,
+    "clipboard": false,
+    "autoClipboard": false,
+    "pairedAudio": false,
+    "files": false,
+    "audio": false
+  },
+  "logLevel": "warning"
+}
