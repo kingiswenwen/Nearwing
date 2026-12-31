@@ -4,14 +4,14 @@ import Testing
 
 @MainActor
 struct WelcomeGuideTests {
-    @Test func theTourRemembersOnlyDismissalAndCanBeReopened() throws {
+    @Test func browsingTheTourRemembersOnlyDismissalAndCanBeReopened() throws {
         _ = NSApplication.shared
         let suite = "NearwingGuideTests." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         #expect(WelcomeGuide.shouldPresent(in: defaults))
         for exit in ["跳过", "关闭", "Esc"] {
-            let guide = WelcomeGuide()
+            let guide = WelcomeGuide(progressStore: defaults)
             let root = try #require(guide.window?.contentView)
             let topics = try #require(root.subviews.compactMap { $0 as? NSSegmentedControl }.first)
             let skip = try #require(root.subviews.compactMap { $0 as? NSButton }.first { $0.title == "跳过" })
@@ -39,6 +39,47 @@ struct WelcomeGuideTests {
         }
     }
 
+    @Test func manualChecksAreIndependentByTopicAndSurviveReopening() throws {
+        _ = NSApplication.shared
+        let suite = "NearwingGuideTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let guide = WelcomeGuide(progressStore: defaults)
+        let root = try #require(guide.window?.contentView)
+        let topics = try #require(root.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        let checks = root.subviews.compactMap { $0 as? WorkspaceCheckbox }
+        let progress = try #require(root.subviews.compactMap { $0 as? NSTextField }.first {
+            $0.stringValue.contains("手动核对")
+        })
+        let dismiss = try #require(root.subviews.compactMap { $0 as? WorkspaceButton }.first {
+            $0.keyEquivalent == "\u{1b}"
+        })
+        guide.onNavigate = { _ in Issue.record("Checking a step should not navigate") }
+        #expect(checks.count == 3 && checks.allSatisfy { $0.state == .off })
+        #expect(progress.stringValue.contains("已完成 0/3"))
+        for (index, check) in checks.enumerated() {
+            check.performClick(nil)
+            #expect(check.state == .on && check.title == "已完成")
+            #expect(progress.stringValue.contains("已完成 \(index + 1)/3"))
+        }
+        #expect(dismiss.title == "完成")
+        topics.selectedSegment = 1
+        #expect(topics.sendAction(topics.action, to: topics.target))
+        #expect(progress.stringValue.contains("已完成 0/3") && dismiss.title == "跳过")
+        #expect(checks.allSatisfy { $0.state == .off && $0.title == "标记完成" })
+        topics.selectedSegment = 0
+        #expect(topics.sendAction(topics.action, to: topics.target))
+        #expect(checks.allSatisfy { $0.state == .on })
+        checks[1].performClick(nil)
+        #expect(progress.stringValue.contains("已完成 2/3"))
+        #expect(WelcomeGuide.shouldPresent(in: defaults))
+        guide.cancelOperation(nil)
+        let reopened = WelcomeGuide(progressStore: defaults)
+        defer { reopened.close() }
+        let restored = try #require(reopened.window?.contentView).subviews.compactMap { $0 as? WorkspaceCheckbox }
+        #expect(restored.map(\.state) == [.on, .off, .on])
+    }
+
     @Test func theThreeStepsAndOptionalShortcutsDismissBeforeOpeningOnlyTheirDestination() throws {
         _ = NSApplication.shared
         let expected: [[WelcomeGuide.Destination]] = [
@@ -63,7 +104,7 @@ struct WelcomeGuideTests {
                 let actions = root.subviews.compactMap { $0 as? WorkspaceButton }
                     .filter { !$0.isHidden && $0.title != "跳过" }.sorted { $0.tag < $1.tag }
                 #expect(actions.map(\.title) == destinations.map(\.title))
-                #expect(actions.filter { $0.kind == .primary }.count == 1)
+                #expect(actions.allSatisfy { $0.kind == .secondary && $0.isBordered && $0.controlSize == .large })
                 #expect(actions.allSatisfy { $0.frame.height == WorkspaceStyle.actionHeight })
                 #expect(!closed && opened.isEmpty)
                 let action = try #require(actions.first { $0.tag == row })

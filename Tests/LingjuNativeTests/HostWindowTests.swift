@@ -131,10 +131,27 @@ private final class HostButtonProbe: NSButtonCell {
         #expect(buttons.contains { $0.title == "请求键鼠权限…" && $0.isEnabled })
         #expect(buttons.contains { $0.title == "请求录屏权限…" && $0.isEnabled })
         #expect(!panel.canStart && !host.enabled)
-        #expect(panel.window?.contentView?.hostFormItems.compactMap { $0 as? NSButton }
-            .contains { $0.title == "读取身份…" && $0.isEnabled } == true)
-        let fields = try #require(panel.window?.contentView).hostFormItems.compactMap { $0 as? NSTextField }
+        let window = try #require(panel.window)
+        let view = try #require(window.contentView)
+        let read = try #require(buttons.first { $0.accessibilityIdentifier() == "host-read-identity" })
+        #expect(read.title == "读取身份…" && read.isEnabled && !read.isHiddenOrHasHiddenAncestor)
+        #expect(read.bezelColor == WorkspaceStyle.accent && read.keyEquivalent.isEmpty)
+        #expect(read.toolTip?.contains("钥匙串") == true)
+        #expect(view.hostFormItems.compactMap { $0 as? NSSegmentedControl }.allSatisfy { $0.isHiddenOrHasHiddenAncestor })
+        let fields = view.hostFormItems.compactMap { $0 as? NSTextField }
         #expect(!fields.contains { ($0.stringValue + ($0.toolTip ?? "")).contains("private.example.test") })
+        for text in ["先读取本机身份", "日常办公", "推荐", "每次询问", "仅收发文件"] {
+            #expect(fields.contains { $0.stringValue == text && !$0.isHiddenOrHasHiddenAncestor })
+        }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            window.setContentSize(window.contentMinSize)
+            view.layoutSubtreeIfNeeded()
+            let scroll = try #require(view.subviews.compactMap { $0 as? NSScrollView }.first)
+            let buttonRect = read.convert(read.bounds, to: view)
+            #expect(view.bounds.contains(buttonRect) && buttonRect.maxY < scroll.frame.minY)
+        }
+        #expect(!host.enabled && !host.running && !window.isVisible)
     }
 
     @Test func sharingPresetsOnlyEditDraftAndRespectFileMode() throws {
@@ -178,7 +195,14 @@ private final class HostButtonProbe: NSButtonCell {
         #expect(!disclosure.isBordered && disclosure.contentTintColor == WorkspaceStyle.actionText)
         choose(preset, 2)
         #expect(panel.currentOptions == HostOptions())
-        try panel.loadRecord(readIdentity: true)
+        let read = try #require(items.compactMap { $0 as? NSButton }.first {
+            $0.accessibilityIdentifier() == "host-read-identity"
+        })
+        read.performClick(nil)
+        #expect(read.isHidden && !read.isEnabled && !host.enabled)
+        #expect(items.compactMap { $0 as? NSTextField }.contains {
+            $0.stringValue == "推荐「日常办公」" && !$0.isHiddenOrHasHiddenAncestor
+        })
         #expect(preset.isEnabled && preset.selectedSegment == 0)
         disclosure.performClick(nil)
         #expect(!awake.isHiddenOrHasHiddenAncestor)

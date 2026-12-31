@@ -1,7 +1,7 @@
 import AppKit
 
 // Only the safe action can accept the click that reactivates a window.
-@MainActor private final class RemovalButton: NSButton {
+@MainActor final class BookmarkButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { !hasDestructiveAction }
 
     override func accessibilityPerformPress() -> Bool {
@@ -12,8 +12,8 @@ import AppKit
 }
 
 @MainActor final class BookmarkRemovalPanel: NSPanel {
-    let cancelButton: NSButton = RemovalButton(title: "取消", target: nil, action: nil)
-    let removeButton: NSButton = RemovalButton(title: "移除收藏", target: nil, action: nil)
+    let cancelButton: NSButton = BookmarkButton(title: "取消", target: nil, action: nil)
+    let removeButton: NSButton = BookmarkButton(title: "移除收藏", target: nil, action: nil)
     let message = NSTextField(wrappingLabelWithString: "")
     let detail = NSTextField(wrappingLabelWithString: "")
     private var finished = false
@@ -23,6 +23,7 @@ import AppKit
         title = "移除收藏"
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
+        backgroundColor = WorkspaceStyle.canvas
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
 

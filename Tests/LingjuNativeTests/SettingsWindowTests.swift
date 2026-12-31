@@ -215,6 +215,56 @@ extension SettingsWindowTests {
 }
 
 extension SettingsWindowTests {
+    @Test func serverOpensWithoutSelectingAnAddressAndShowsTheWholeFingerprint() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SettingsStore(file: directory.appendingPathComponent("settings.json"))
+        var saved = try ClientSettings.defaults()
+        let profile = ServerProfile(idServer: "desk.example.test:23116", relayServer: "",
+                                    publicKey: Data(1...32).base64EncodedString(), directoryProtocol: .rustDeskOSS)
+        saved.server = profile
+        try store.save(saved)
+        let controller = try SettingsWindowController(store: store)
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        let root = try #require(window.contentView)
+        window.alphaValue = 0
+        window.setContentSize(window.minSize)
+        controller.showWindow(nil)
+        func views(in view: NSView) -> [NSView] {
+            view.subviews.flatMap { [$0] + views(in: $0) }
+        }
+        let fields = views(in: root).compactMap { $0 as? NSTextField }
+        let address = try #require(fields.first { $0.stringValue == profile.idServer })
+        let fingerprint = try #require(fields.first { $0.accessibilityIdentifier() == "server-key-fingerprint" })
+        let clear = try #require(views(in: root).compactMap { $0 as? WorkspaceButton }.first { $0.title == "清空服务器" })
+        #expect(!window.title.contains(profile.idServer) && address.currentEditor() == nil)
+        #expect(clear.isEnabled && clear.hasDestructiveAction && clear.bezelColor == WorkspaceStyle.danger)
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: appearance)
+            root.layoutSubtreeIfNeeded()
+            #expect(fingerprint.isSelectable && fingerprint.usesSingleLineMode)
+            #expect(fingerprint.stringValue == profile.fingerprint && fingerprint.stringValue.count == 64)
+            #expect(fingerprint.frame.width >= fingerprint.intrinsicContentSize.width)
+        }
+        // Deliberate editing still works. Returning to this pane leaves it idle.
+        try #require(window.makeFirstResponder(address))
+        #expect(address.currentEditor() != nil)
+        controller.select(.permissions)
+        #expect(views(in: root).compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("推荐「日常办公」") })
+        controller.select(.server)
+        #expect(address.currentEditor() == nil)
+        try #require(clear.sendAction(clear.action, to: clear.target))
+        #expect(!clear.isEnabled && clear.bezelColor == nil && fingerprint.stringValue == "—")
+        #expect(try controller.draft().server == nil)
+        let undo = try #require(views(in: root).compactMap { $0 as? NSButton }.first { $0.title == "撤销更改" })
+        try #require(undo.sendAction(undo.action, to: undo.target))
+        #expect(clear.isEnabled && clear.bezelColor == WorkspaceStyle.danger)
+        #expect(fingerprint.stringValue == profile.fingerprint)
+        #expect(try !controller.hasChanges && store.load() == saved)
+    }
+
     @Test func settingsRowsExplainChoicesAndRemainReachableAtMinimumSize() throws {
         _ = NSApplication.shared
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -287,8 +337,14 @@ extension SettingsWindowTests {
                             if control is NSSwitch { #expect(control.frame.width == control.intrinsicContentSize.width) }
                         }
                         let captions = parent.subviews.compactMap { $0 as? NSTextField }.filter { $0 !== control }
+                        if control is NSSwitch {
+                            #expect(captions.contains { $0.stringValue.contains("推荐开启") || $0.stringValue.contains("推荐关闭") })
+                        } else if (control as? NSTextField)?.alignment == .right {
+                            #expect(captions.contains { $0.stringValue.contains("推荐") })
+                        }
                         for caption in captions {
                             #expect(!caption.frame.intersects(control.frame))
+                            #expect(caption.intrinsicContentSize.width <= caption.frame.width)
                             let available = NSRect(x: 0, y: 0, width: caption.frame.width, height: 1000)
                             let height = try #require(caption.cell?.cellSize(forBounds: available).height)
                             #expect(height <= caption.bounds.height + 1)

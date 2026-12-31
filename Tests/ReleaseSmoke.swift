@@ -119,6 +119,54 @@ struct ReleaseSmoke {
         print("Video lifetime OK: \(count) loopbacks, 4 general reads")
     }
 
+    // NSApp owns one modal loop per process. Exercise it in the standalone
+    // smoke run, away from concurrent tests and the memory sampling runs.
+    @MainActor
+    static func checkBookmarkEditor() throws {
+        let desk = try Device(id: "123456789", alias: "书房")
+        for action in ["click", "Esc", "nameReturn", "idReturn"] {
+            let valid = action.hasSuffix("Return")
+            let panel = BookmarkEditorPanel(device: valid ? desk : nil, canRemove: false)
+            panel.alphaValue = 0
+            panel.animationBehavior = .none
+            defer { panel.close() }
+            let tab = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48)!
+            // Drive the private modal loop only. A broken button must fail without hanging the test.
+            if action == "click" {
+                panel.cancelButton.perform(#selector(NSButton.performClick(_:)), with: nil,
+                                           afterDelay: 0.03, inModes: [.modalPanel])
+            } else {
+                if action == "idReturn" {
+                    panel.perform(#selector(NSWindow.sendEvent(_:)), with: tab, afterDelay: 0.01, inModes: [.modalPanel])
+                }
+                let submit = Timer(timeInterval: 0.05, repeats: false) { _ in
+                    MainActor.assumeIsolated {
+                        if valid {
+                            let field = action == "idReturn" ? panel.deviceID : panel.alias
+                            precondition(field.currentEditor() != nil, "Unexpected field focus")
+                        }
+                        let key = NSEvent.keyEvent(
+                            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber,
+                            context: nil, characters: valid ? "\r" : "\u{1b}", charactersIgnoringModifiers: valid ? "\r" : "\u{1b}",
+                            isARepeat: false, keyCode: valid ? 36 : 53)!
+                        panel.sendEvent(key)
+                    }
+                }
+                RunLoop.main.add(submit, forMode: .modalPanel)
+            }
+            let timeout = Timer(timeInterval: 2, repeats: false) { _ in
+                MainActor.assumeIsolated { NSApp.abortModal() }
+            }
+            RunLoop.main.add(timeout, forMode: .modalPanel)
+            let response = panel.runModal()
+            timeout.invalidate()
+            precondition(response == (valid ? .alertFirstButtonReturn : .cancel), "action \(action)")
+            precondition(!panel.isVisible && NSApp.modalWindow !== panel)
+        }
+    }
+
     @MainActor
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -140,6 +188,10 @@ struct ReleaseSmoke {
         let pairs = Int(CommandLine.arguments.dropFirst().first ?? "") ?? 100
         precondition((1...10000).contains(pairs))
         try checkNativeWindows(pairs: pairs)
+        if CommandLine.arguments.count == 1 {
+            try checkBookmarkEditor()
+            print("Hidden editor OK: cancel, Escape and Return from both fields")
+        }
         if CommandLine.arguments.contains("--video") { try checkVideoLifetime() }
         let libraries = (0..<_dyld_image_count()).compactMap { index in
             _dyld_get_image_name(index).map { String(cString: $0).lowercased() }

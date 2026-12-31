@@ -44,8 +44,13 @@ import AppKit
         panel.wantsLayer = true
         panel.shadow = shadow
 
-        let width: CGFloat = 204
-        let height = menu.items.reduce(CGFloat(12)) { $0 + ($1.isSeparatorItem ? 9 : 32) }
+        // Disabled controls may not receive hover events. Show the remedy in place.
+        let width: CGFloat = 218
+        func itemHeight(_ item: NSMenuItem) -> CGFloat {
+            if item.isSeparatorItem { return 9 }
+            return !item.isEnabled && item.toolTip != nil ? 50 : 32
+        }
+        let height = menu.items.reduce(CGFloat(12)) { $0 + itemHeight($1) }
         let rect = anchor.convert(anchor.bounds, to: workspace)
         let safeTop = workspace.safeAreaInsets.top + 6
         let bottom = bounds.maxY - 8 - height
@@ -79,11 +84,18 @@ import AppKit
             button.image = item.image
             button.imagePosition = .imageLeading
             button.pointSize = 13
-            if let tip = item.toolTip { WorkspaceStyle.help(button, tip) }
+            if let tip = item.toolTip {
+                WorkspaceStyle.help(button, tip)
+                if !item.isEnabled {
+                    let hint = WorkspaceStyle.text(tip, 11, .regular, .secondaryLabelColor)
+                    hint.frame = NSRect(x: 43, y: top - 46, width: width - 50, height: 17)
+                    panel.contentView?.addSubview(hint)
+                }
+            }
             button.setAccessibilityRole(.menuItem)
             panel.contentView?.addSubview(button)
             buttons.append(button)
-            top -= 32
+            top -= itemHeight(item)
         }
         anchor.presentedMenu = self
     }

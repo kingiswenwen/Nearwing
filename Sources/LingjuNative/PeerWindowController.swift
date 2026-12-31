@@ -3,7 +3,7 @@ import AppKit
 /// A direct route lasts only for this explicit opening. These controls never
 /// overwrite server settings, bookmarks, login items or a prior host grant.
 @MainActor
-final class PeerWindowController: NSWindowController, NSWindowDelegate {
+final class PeerWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private let host: HostCoordinator
     private let interfaces: (PeerFamily) -> [PeerEndpoint.Interface]
     private let displays: @MainActor () -> [HostDisplay]
@@ -11,11 +11,12 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
     private var screens = [HostDisplay]()
     private var work: Task<Void, Never>?
     private var opened = false
+    private let heading = WorkspaceStyle.text("", 22, .semibold)
     private let direction = NSSegmentedControl(
         labels: ["连接另一台 Mac", "允许连接本机"],
         trackingMode: .selectOne, target: nil, action: nil)
     private let network = NSSegmentedControl(
-        labels: ["局域网 / 虚拟组网", "公网 / 其他地址"], trackingMode: .selectOne,
+        labels: ["局域网 / 虚拟网络", "公网 / 其他地址"], trackingMode: .selectOne,
         target: nil, action: nil)
     private let reload = NSButton(title: "刷新", target: nil, action: nil)
     private let copyInvite = WorkspaceButton("复制私网连接信息", symbol: "doc.on.doc", kind: .secondary)
@@ -31,12 +32,12 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
     private let targetPin = NSTextField()
     private let pass = NSSecureTextField()
     private let confirmation = NSSecureTextField()
-    private let test = NSButton(checkboxWithTitle: "仅发测试图", target: nil, action: nil)
+    private let test = WorkspaceCheckbox(checkboxWithTitle: "仅发测试图", target: nil, action: nil)
     private let minutes = NSPopUpButton()
     private let screen = NSPopUpButton()
     private let resolution = NSPopUpButton()
-    private let allow = NSButton(checkboxWithTitle: "允许此次键鼠控制", target: nil, action: nil)
-    private let control = NSButton(checkboxWithTitle: "请求键鼠控制", target: nil, action: nil)
+    private let allow = WorkspaceCheckbox(checkboxWithTitle: "允许此次键鼠控制", target: nil, action: nil)
+    private let control = WorkspaceCheckbox(checkboxWithTitle: "请求键鼠控制", target: nil, action: nil)
     private let disclosure = NSButton(title: "系统权限…", target: nil, action: nil)
     private let key = NSTextField(labelWithString: "开启后生成")
     private let copy = NSButton(title: "复制", target: nil, action: nil)
@@ -47,6 +48,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
     private let statusIcon = NSImageView()
     private let testHint = WorkspaceStyle.text("初次推荐。到时自动停止。", 12, .regular, .secondaryLabelColor)
     private let inputHint = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
+    private let controlHint = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
     private var serverViews = [NSView]()
     private var viewerViews = [NSView]()
     var onClose: (() -> Void)?
@@ -113,7 +115,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         icon.image = WorkspaceStyle.icon("network", WorkspaceStyle.accent, size: 25)
         icon.setAccessibilityElement(false)
         place(icon, 24, 569, 34, 32)
-        place(WorkspaceStyle.text("按地址连接", 22, .semibold), 66, 569, 212, 32)
+        place(heading, 66, 569, 242, 32)
         place(WorkspaceStyle.text("用 IP 或域名连接，无需设置 ID 服务器。", 12, .regular, .secondaryLabelColor),
               26, 543, 292, 20)
         for picker in [direction, network, familyChoice] {
@@ -126,7 +128,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         direction.setAccessibilityLabel("直连方向")
         WorkspaceStyle.help(direction, "想看别人的屏幕就选「连接另一台 Mac」。要让别人访问这里，选「允许连接本机」。切换会清空密码。")
         direction.setToolTip("向对方发起访问请求，本机不会开放共享。", forSegment: 0)
-        direction.setToolTip("设定允许对方访问的内容。点下方开启按钮后才会开始接听。", forSegment: 1)
+        direction.setToolTip("先选共享内容。点下方的开启按钮后，对方才可申请访问。", forSegment: 1)
         place(direction, 320, 553, 360, 42)
 
         place(WorkspaceStyle.card(), 24, 374, 656, 150)
@@ -138,7 +140,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         network.target = self
         network.action = #selector(changeNetwork)
         WorkspaceStyle.help(network, "两台 Mac 在同一内网时，推荐左边的私网方式。切换网络会清空对方的连接信息和本次密码。")
-        network.setToolTip("推荐。只接受局域网或虚拟组网内的地址。", forSegment: 0)
+        network.setToolTip("推荐。两台 Mac 需在同一局域网或同一虚拟网络内。", forSegment: 0)
         network.setToolTip("允许填写公网地址。先确认对方的地址和端口能从外网访问。", forSegment: 1)
         place(network, 140, 483, 524, 32)
         familyChoice.selectedSegment = settings.family == .ipv6 ? 0 : 1
@@ -150,16 +152,17 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         familyChoice.setToolTip("地址是四组数字、用点分开时选这里。一般内网推荐 IPv4。", forSegment: 1)
         row("地址类型", 449)
         place(familyChoice, 140, 433, 180, 32)
-        place(WorkspaceStyle.text("TCP 端口", 13, .medium), 362, 439, 76, 20)
+        place(WorkspaceStyle.text("连接端口", 13, .medium), 362, 439, 76, 20)
         for field in [targetPort, localPort] {
             field.placeholderString = "端口号"
-            field.setAccessibilityLabel("TCP 端口")
+            field.setAccessibilityLabel("连接端口")
             field.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         }
+        for field in [address, targetPort, targetPin] { field.delegate = self }
         targetPort.stringValue = settings.remotePort
         localPort.stringValue = settings.localPort
         WorkspaceStyle.help(targetPort, "必填。输入对方告诉你的连接端口，范围 1–65535。粘贴私网信息会自动填写。")
-        WorkspaceStyle.help(localPort, "必填。本机只在这个端口接听。可填 1024–65535，推荐点「随机」后把结果告知对方。")
+        WorkspaceStyle.help(localPort, "必填。可填 1024–65535，推荐点「随机」。对方也需要填写同一个端口号。")
         WorkspaceStyle.help(choosePort, "随机填入一个端口。只改这一栏，不会开始共享或改路由器。")
         aligned(targetPort, x: 446, centerY: 449, width: 218, host: false)
         aligned(localPort, x: 446, centerY: 449, width: 126, host: true)
@@ -168,22 +171,22 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         choosePort.action = #selector(randomPort)
 
         row("对方地址", 399, host: false)
-        address.placeholderString = "对方 Mac 的 IP 地址、主机名或 DDNS 域名"
+        address.placeholderString = "对方 Mac 的 IP 地址、名称或域名"
         address.stringValue = settings.address
         address.setAccessibilityLabel("对方域名或地址")
         WorkspaceStyle.help(address, "必填。向对方索取这台 Mac 的地址，端口另填。也可以粘贴整条私网连接信息。")
         aligned(address, x: 140, centerY: 399, width: 524, host: false)
-        row("本机网卡", 399, host: true)
-        localAddress.setAccessibilityLabel("本机监听地址")
+        row("本机地址", 399, host: true)
+        localAddress.setAccessibilityLabel("供对方连接的本机地址")
         localAddress.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         localAddress.target = self
         localAddress.action = #selector(changeBinding)
-        WorkspaceStyle.help(localAddress, "必选。只接听发往这里的连接。选两台 Mac 都加入的网络，换网后请刷新。")
+        WorkspaceStyle.help(localAddress, "必选。请选择对方能访问的本机地址，换网后请刷新。")
         place(localAddress, 140, 383, 432, 32, host: true)
         reload.target = self
         reload.action = #selector(changeFamily)
-        reload.setAccessibilityLabel("刷新网卡地址")
-        WorkspaceStyle.help(reload, "重新读取这台 Mac 可用的地址。换了网络或找不到网卡时再点，不会开启共享。")
+        reload.setAccessibilityLabel("刷新本机地址")
+        WorkspaceStyle.help(reload, "重新读取这台 Mac 可用的地址。换了网络或找不到地址时再点，不会开启共享。")
         aligned(reload, x: 580, centerY: 399, width: 84, host: true)
 
         place(WorkspaceStyle.card(), 24, 154, 656, 204)
@@ -195,16 +198,15 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 13)
         place(note, 40, 257, 624, 44, host: false)
-        row("主机校验码", 234, host: false)
-        targetPin.setAccessibilityLabel("主机校验码")
-        targetPin.placeholderString = "粘贴对方 Mac 本次生成的 NW1 校验码"
+        row("对方校验码", 234, host: false)
+        targetPin.setAccessibilityLabel("对方校验码")
+        targetPin.placeholderString = "粘贴对方 Mac 上的「本次校验码」"
         targetPin.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         WorkspaceStyle.help(targetPin, "必填。用于确认连到的是对方那台 Mac。请和对方单独核对，密码要等校验通过后再输。")
         aligned(targetPin, x: 140, centerY: 234, width: 524, host: false)
         separator(204, host: false)
-        place(control, 40, 165, 276, 28, host: false)
-        place(WorkspaceStyle.text("需要点击或打字时，请求键鼠控制。", 12, .regular, .secondaryLabelColor),
-              322, 169, 342, 20, host: false)
+        place(control, 40, 165, 156, 28, host: false)
+        place(controlHint, 206, 169, 458, 20, host: false)
         WorkspaceStyle.help(control, "勾选后会申请用键盘和鼠标操作对方的 Mac，须双方允许。灰色时先在设置的「访问权限」中开启键盘与鼠标。")
 
         for y: CGFloat in [307, 256, 205] { separator(y, host: true) }
@@ -221,7 +223,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         }
         minutes.selectItem(at: settings.testMinutes - 1)
         minutes.setAccessibilityLabel("直连测试时限")
-        WorkspaceStyle.help(minutes, "只限制测试图的接听时间，到时自动停止。一般保留默认的 5 分钟即可。")
+        WorkspaceStyle.help(minutes, "仅限制发送测试图的时间，到时自动停止。推荐保留默认的 5 分钟。")
         place(minutes, 472, 316, 192, 32, host: true)
         screen.setAccessibilityLabel("指定共享屏幕")
         resolution.setAccessibilityLabel("分辨率上限")
@@ -288,6 +290,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         changeDirection()
     }
     @objc private func changeDirection() {
+        heading.stringValue = hosting ? "设置共享范围" : "填写对方地址"
         pass.stringValue = ""
         confirmation.stringValue = ""
         control.state = .off
@@ -327,7 +330,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
             for row in choices {
                 localAddress.addItem(withTitle: row.title)
                 localAddress.lastItem?.toolTip = row.virtual
-                    ? "通过虚拟网络接听，双方需要加入同一网络。" : "只在这个网卡地址接听，请选择对方能访问的地址。"
+                    ? "两台 Mac 需要加入同一个虚拟网络。" : "请选对方能够访问的本机地址。"
             }
             if let selected, let position = choices.firstIndex(of: selected) {
                 localAddress.selectItem(at: position)
@@ -352,6 +355,25 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         refresh()
     }
 
+    func controlTextDidChange(_ notification: Notification) {
+        if !hosting { updateConnectionForm() }
+    }
+
+    private func updateConnectionForm() {
+        // Keep host, port and identity validation in act(). Typing here only
+        // changes the form's state and never initiates a connection.
+        let complete = [address, targetPort, targetPin].allSatisfy {
+            !$0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        primary.isEnabled = complete
+        statusIcon.image = WorkspaceStyle.icon("info.circle", WorkspaceStyle.accent)
+        status.textColor = .secondaryLabelColor
+        status.stringValue = complete
+            ? "请先跟对方核对地址和校验码。确认身份并加密后，再输入访问密码。"
+            : "请填好对方地址、连接端口和校验码。" + (privateOnly ? "也可粘贴对方发来的私网连接信息。" : "请确认对方允许从外网访问。")
+        WorkspaceStyle.help(primary, status.stringValue)
+    }
+
     func refresh() {
         let active = host.listener != nil
         let busy = work != nil || host.busy
@@ -364,43 +386,42 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         disclosure.isEnabled = allow.isEnabled
         minutes.isHidden = !hosting || !onlyPattern
         testHint.isHidden = minutes.isHidden
-        inputHint.stringValue = onlyPattern ? "发测试图时不能控制本机。" : "勾选后对方可在获准时操作本机。"
+        inputHint.stringValue = onlyPattern ? "仅发测试图时不能操作本机。" : "勾选后对方可在获准时操作本机。"
         screen.isHidden = !hosting || onlyPattern
         resolution.isHidden = screen.isHidden
         let keyboard = (try? host.storage.store.load().access.input) == true
         control.isEnabled = keyboard
         if !keyboard { control.state = .off }
-        control.title = keyboard ? "请求键鼠控制" : "请求键鼠控制（先在设置中开启）"
+        controlHint.stringValue = keyboard
+            ? "需要在对方 Mac 上点击或打字时勾选，须对方允许。"
+            : "当前仅查看。要操作对方的 Mac，请在「设置 → 访问权限」打开键盘与鼠标。"
         key.stringValue = host.registered ? (host.peerID?.code ?? "开启后生成") : "开启后生成"
         copy.isEnabled = active && host.registered
         copyInvite.isHidden = !hosting || !privateOnly
         copyInvite.isEnabled = copy.isEnabled && host.listener?.privateOnly == true
         pasteInvite.isHidden = hosting || !privateOnly
         note.stringValue = privateOnly
-            ? "请先让两台 Mac 加入同一局域网或虚拟网络。向对方索取「私网连接信息」，粘贴后核对即可。也可以分开填写地址、端口和校验码。"
-            : "填写被控 Mac 的 DDNS 或 IP。请通过可信渠道核对主机校验码。公网入站需要网络允许访问该端口。"
-        primary.isEnabled = !hosting || active || (!busy && !host.enabled && !choices.isEmpty)
+            ? "两台 Mac 需加入同一局域网或虚拟网络。请对方选「允许连接本机」，开启后点「复制私网连接信息」，再把内容发给你。"
+            : "请对方提供可从外网访问的 IP 地址或域名、端口号和本次校验码。地址里有冒号时选 IPv6，四组数字用点隔开时选 IPv4。"
         primary.rename(hosting ? (active ? "停止直连" : (onlyPattern ? "开启直连验证" : "开启屏幕共享")) : "验证主机并连接")
         WorkspaceStyle.apply(hosting && active ? .danger : .primary, to: primary)
         WorkspaceStyle.help(cancel, hosting
             ? "关闭窗口并停止本次直连。校验码会失效，密码会清除。"
             : "清空表单并关闭窗口，不会断开已建立的远程桌面。")
+        guard hosting else { updateConnectionForm(); return }
+        primary.isEnabled = active || (!busy && !host.enabled && !choices.isEmpty)
         let actionHint = active ? "立即停止本次直连，校验码随即失效。"
-            : (onlyPattern ? "临时接听连接，只向验证通过的对方发送测试图。建议先用这个模式检查能否连通。"
-               : "确认后开始接听。通过验证的对方可看到所选屏幕，请先检查共享范围。")
-        WorkspaceStyle.help(primary, hosting ? actionHint : "核对对方的身份，验证成功并建立加密连接后再输入独立密码。")
+            : (onlyPattern ? "只向验证通过的对方发送测试图。推荐先用这个模式检查能否连通。"
+               : "通过验证的对方可看到所选屏幕，请先检查共享范围。")
+        WorkspaceStyle.help(primary, actionHint)
         statusIcon.image = WorkspaceStyle.icon("info.circle", WorkspaceStyle.accent)
         status.textColor = .secondaryLabelColor
-        if !hosting {
-            status.stringValue = privateOnly
-                ? "只连接私网地址。请通过可信渠道核对连接信息，身份验证并加密后再输入密码。"
-                : "请核对 IP 版本。窗口关闭后不会记住地址、端口或主机校验码。"
-        } else if active {
+        if active {
             opened = true
             status.textColor = host.cooldown ? WorkspaceStyle.caution : (host.registered ? WorkspaceStyle.positive : .secondaryLabelColor)
             statusIcon.image = WorkspaceStyle.icon(host.cooldown ? "pause.circle" : (host.registered ? "checkmark.circle" : "clock"),
                                                     status.textColor ?? .secondaryLabelColor)
-            status.stringValue = host.status + "　" + host.detail + "\n关闭此窗口即停止监听，本次校验码随即失效。"
+            status.stringValue = host.status + "　" + host.detail + "\n关闭此窗口即停止直连，本次校验码随即失效。"
         } else if busy {
             status.stringValue = "正在确认本机授权…"
         } else if host.enabled {
@@ -412,16 +433,16 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         } else if choices.isEmpty {
             fail(privateOnly
                 ? "当前没有可用的 \(chosenFamily.label) 私网地址。请先加入局域网或虚拟网络，再点「刷新」。"
-                : "当前没有可用的 \(chosenFamily.label) 网卡地址，请核对连接。")
+                : "当前没有可用的 \(chosenFamily.label) 地址，请检查网络。")
         } else {
             let notice = onlyPattern
-                ? "仅发送生成的测试图，不读取屏幕，不接收键鼠。测试结束、超时或关闭窗口后停止监听。"
-                : "通过验证的对方可查看所选屏幕。开启前需要本机所有者确认。关闭窗口后停止监听。"
+                ? "只发测试图，不读取屏幕，也不允许对方操作。测试结束、到时或关窗后自动停止。"
+                : "通过验证的对方可查看所选屏幕。开启前需要本机所有者确认，关闭窗口即停止共享。"
             let selected = localAddress.indexOfSelectedItem
             let scope = choices.indices.contains(selected) ? choices[selected].scope : nil
             let hint = choices.indices.contains(selected) && choices[selected].virtual
-                ? "虚拟网卡需两端组网互通。实际路径由组网工具决定。"
-                : "请确认两端局域网互通。异地使用时，请先加入同一虚拟网络并刷新。"
+                ? "已选虚拟网卡。两台 Mac 需加入同一虚拟网络，连接方式由组网工具决定。"
+                : "两台 Mac 需在同一局域网。异地使用时，请先加入同一虚拟网络并刷新。"
             status.stringValue = notice + (privateOnly ? "\n" + hint : (scope.map { "\n" + $0.hint } ?? ""))
         }
     }
@@ -509,16 +530,16 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         let dialog = NSAlert()
         dialog.messageText = hosting ? "本次直连允许哪些功能？" : "选择本次直连请求"
         dialog.informativeText = hosting
-            ? "勾选任一项后，除校验密码外，每次连接还需本机确认。文件单独连接，不共享目录。关闭直连窗口会停止接听。"
-            : "主机校验和密码仍然必需。文件不与桌面同时连接。灰色选项需先在访问权限中开启，文本还需请求键鼠。"
+            ? "勾选任一项后，除校验密码外，每次连接还需本机确认。文件单独连接，不共享目录。关闭窗口即停止直连。"
+            : "仍需核对校验码并输入密码。文件不与桌面同时连接。灰色选项需先在访问权限中开启，文本还需请求键鼠。"
         let text = NSPopUpButton()
         text.addItems(withTitles: ["剪贴板关闭", "手动收发剪贴板文本", "双向同步新复制的纯文本"])
         text.setAccessibilityLabel("本次剪贴板方式")
         text.autoenablesItems = false
         text.item(at: 2)?.isEnabled = hosting || settings.access.syncsText
         dialog.informativeText += "\n双方都选同步才会自动收发。切换 App 时仍会同步，请勿复制密码。"
-        let sound = NSButton(checkboxWithTitle: "系统声音（不含麦克风）", target: nil, action: nil)
-        let files = NSButton(checkboxWithTitle: "单文件收发（每次另行确认）", target: nil, action: nil)
+        let sound = WorkspaceCheckbox(checkboxWithTitle: "系统声音（不含麦克风）", target: nil, action: nil)
+        let files = WorkspaceCheckbox(checkboxWithTitle: "单文件收发（每次另行确认）", target: nil, action: nil)
         text.isEnabled = hosting ? allowsInput : settings.access.clipboard && settings.access.input && control.state == .on
         sound.isEnabled = hosting || settings.access.audio
         AuthenticationPrompt.explainClipboard(text)

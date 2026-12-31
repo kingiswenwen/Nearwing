@@ -1502,10 +1502,13 @@ extension HostLifecycleTests {
         let form = try #require(controller.window?.contentView)
         let input = form.subviews.compactMap { $0 as? NSTextField }.filter { !$0.isHidden && $0.isEditable }
         for item in input {
-            let label = item.placeholderString ?? ""
-            if label.contains("DDNS"){item.stringValue="mac.example.test"}
-            if label.contains("端口"){item.stringValue="40520"}
-            if label.contains("NW1"){item.stringValue=identity.code}
+            switch item.accessibilityLabel() {
+            case "对方域名或地址": item.stringValue = "mac.example.test"
+            case "连接端口": item.stringValue = "40520"
+            case "对方校验码": item.stringValue = identity.code
+            default: Issue.record("Unexpected direct address field")
+            }
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: item)
         }
         let button = try #require(form.subviews.compactMap{$0 as? NSButton}.first{$0.title=="验证主机并连接"})
         button.performClick(nil)
@@ -1589,7 +1592,7 @@ extension HostLifecycleTests {
         try #require(network.sendAction(network.action, to: network.target))
         #expect(!panel.privateOnly)
         #expect(panel.chosenFamily == .ipv4 && panel.canAct && panel.onlyPattern)
-        #expect(panel.statusText.contains("内网 IPv4") && panel.statusText.contains("DDNS"))
+        #expect(panel.statusText.contains("内网 IPv4") && panel.statusText.contains("仅填写域名无法从外网连接"))
         #expect(!panel.pinVisible && !panel.allowsInput && !r.host.enabled && r.directStarts == 0)
     }
 }
@@ -2420,6 +2423,44 @@ extension HostLifecycleTests {
 }
 
 extension HostLifecycleTests {
+    @Test func directViewerRequiresThreeNonblankFieldsAndNeverConnectsWhenTyping() throws {
+        _ = NSApplication.shared
+        let r = try Rig()
+        defer { r.cleanup() }
+        let direct = try PeerWindowController(host: r.host, interfaces: { _ in [] }, displays: { [] })
+        defer { direct.close() }
+        direct.connect = { _, _ in Issue.record("Typing initiated a connection") }
+        let view = try #require(direct.window?.contentView)
+        let fields = view.subviews.compactMap { $0 as? NSTextField }.filter { $0.isEditable && !$0.isHidden }
+        let controls = view.subviews.compactMap { $0 as? WorkspaceCheckbox }
+        #expect(controls.count == 3)
+        let button = try #require(view.subviews.compactMap { $0 as? WorkspaceButton }
+            .first { $0.title == "验证主机并连接" })
+        try #require(fields.count == 3)
+        func type(_ value: String, into field: NSTextField) {
+            field.stringValue = value
+            NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+        }
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            direct.window?.appearance = NSAppearance(named: appearance)
+            for field in fields { type("", into: field) }
+            for field in fields {
+                #expect(!direct.canAct && button.bezelColor == nil)
+                type("example", into: field)
+            }
+            #expect(direct.canAct && button.bezelColor == WorkspaceStyle.accent)
+            for field in fields {
+                type("  \n", into: field)
+                #expect(!direct.canAct && button.bezelColor == nil)
+                type("example", into: field)
+            }
+            direct.selectHost(true)
+            direct.selectHost(false)
+            #expect(direct.canAct)
+        }
+        #expect(!r.host.enabled && r.directStarts == 0 && r.starts == 0 && r.verified == 0)
+    }
+
     @Test func directFormsExplainControlsAndFitBothDirectionsWithoutSharing() throws {
         _ = NSApplication.shared
         let r = try Rig()

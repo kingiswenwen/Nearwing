@@ -106,17 +106,19 @@ import AppKit
     }
 }
 
-/// All editable fields start at the same column. Only switches and actions
-/// align to the trailing edge. Notes are short, optional, single-line cues.
+/// Editable fields share a column. Long read-only values, such as the
+/// server fingerprint, can use the entire width below their label.
 @MainActor final class SettingsRow: SettingsColumn {
     private let title: NSTextField
     private let note: NSTextField?
     private let control: NSControl
+    private let stacked: Bool
 
-    init(_ name: String, _ item: NSControl, _ help: String, _ cue: String? = nil) {
+    init(_ name: String, _ item: NSControl, _ help: String, _ cue: String? = nil, stacked: Bool = false) {
         title = WorkspaceStyle.text(name, 13, .medium)
         note = cue.map { WorkspaceStyle.text($0, 12, .regular, .secondaryLabelColor) }
         control = item
+        self.stacked = stacked
         super.init(frame: .zero)
         if !(item is NSButton) || item is NSPopUpButton { item.setAccessibilityLabel(name) }
         for view in [title, note, control].compactMap({ $0 }) {
@@ -136,6 +138,15 @@ import AppKit
             frame.origin.y = bounds.midY - item.alignmentRect(forFrame: frame).midY
             return frame
         }
+        if stacked {
+            let width = right - left
+            let titleHeight = title.intrinsicContentSize.height
+            let valueHeight = control.intrinsicContentSize.height
+            let top = floor((bounds.height - titleHeight - valueHeight - 2) / 2)
+            title.frame = NSRect(x: left, y: top, width: width, height: titleHeight)
+            control.frame = NSRect(x: left, y: title.frame.maxY + 2, width: width, height: valueHeight)
+            return
+        }
         title.frame = aligned(title, left, start - left - 8)
         switch control {
         case is NSSwitch:
@@ -143,24 +154,13 @@ import AppKit
             control.frame = aligned(control, right - width, width)
             if let note { note.frame = aligned(note, start, control.frame.minX - start - 16) }
         case is NSPopUpButton:
-            control.frame = aligned(control, start, 220)
+            control.frame = aligned(control, start, 192)
+            if let note { note.frame = aligned(note, start + 204, right - start - 204) }
         case is NSButton:
             control.frame = aligned(control, right - 158, 158)
         case let field as NSTextField where field.alignment == .right:
             field.frame = aligned(field, start, 100)
             if let note { note.frame = aligned(note, start + 112, right - start - 112) }
-        case let field as NSTextField where field.lineBreakMode == .byCharWrapping:
-            // Keep a narrow fingerprint in two equal halves. Wrapping the
-            // field itself keeps all 64 characters intact for copying.
-            let available = right - start
-            var width = available
-            if field.stringValue.count == 64, let font = field.font {
-                let digit = ("0" as NSString).size(withAttributes: [.font: font]).width
-                if 64 * digit + 6 > available { width = ceil(32 * digit) + 6 }
-            }
-            let area = aligned(field, start, width, height: 40)
-            let height = ceil(field.cell?.cellSize(forBounds: area).height ?? 20)
-            field.frame = aligned(field, start, area.width, height: min(40, height))
         default:
             control.frame = aligned(control, start, right - start)
         }
@@ -181,7 +181,7 @@ import AppKit
         WorkspaceStyle.configureAccessPresets(control)
         let tips = [
             "仅查看画面，不请求键鼠、文本、文件或声音。",
-            "操作远程桌面，手动收发纯文本，单独传输文件。",
+            "推荐日常办公。操作远程桌面，手动收发纯文本，单独传输文件。",
             "在日常办公基础上增加双向自动同步文本、系统音频和配对连接请求声音。"
         ]
         for (index, tip) in tips.enumerated() { control.setToolTip(tip, forSegment: index) }

@@ -9,7 +9,7 @@ enum SettingsPane: Int, CaseIterable {
         case .server: ("服务器", "server.rack", "两台 Mac 需使用同一份配置。按地址连接时可留空。")
         case .network: ("连接与网络", "network", "只影响邻翼的 ID 连接，不会改动系统网络。")
         case .display: ("画面", "display", "新连接使用这些设置。会话中也可以临时调整画质和缩放。")
-        case .permissions: ("访问权限", "hand.raised", "访问其他设备仍需对方授权。允许别人访问本机请到「被控设置」。")
+        case .permissions: ("访问权限", "hand.raised", "推荐「日常办公」，仍需对方授权。允许别人访问本机请到「被控设置」。")
         case .general: ("通用", "gearshape", "管理这台 Mac 在连接时显示的名称和本机偏好。")
         }
     }
@@ -32,12 +32,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     private let discardButton = WorkspaceButton("撤销更改", kind: .link)
     private let shareButton = NSButton(title: "导出文件…", target: nil, action: nil)
     private let copyCode = NSButton(title: "复制配置码", target: nil, action: nil)
-    private let clearButton = NSButton(title: "清空服务器", target: nil, action: nil)
+    private let clearButton = WorkspaceButton("清空服务器", kind: .danger)
     private let idServer = NSTextField()
     private let relayServer = NSTextField()
     private let publicKey = NSTextField()
     private let comparison = NSTextField(labelWithString: "")
-    private let fingerprint = NSTextField(wrappingLabelWithString: "")
+    private let fingerprint = NSTextField(labelWithString: "")
     private let deviceName = NSTextField()
     private let socks5 = NSTextField()
     private let fps = NSTextField()
@@ -51,18 +51,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     private let codec = NSPopUpButton()
     private let scale = NSPopUpButton()
     private let logs = NSPopUpButton()
-    private let ipv6 = NSSwitch()
-    private let reconnect = NSSwitch()
-    private let color = NSSwitch()
-    private let h264Latency = NSSwitch()
-    private let smoothPlayback = NSSwitch()
-    private let autoHide = NSSwitch()
-    private let input = NSSwitch()
-    private let clipboard = NSSwitch()
-    private let autoClipboard = NSSwitch()
-    private let pairedAudio = NSSwitch()
-    private let files = NSSwitch()
-    private let audio = NSSwitch()
+    private let ipv6 = WorkspaceSwitch()
+    private let reconnect = WorkspaceSwitch()
+    private let color = WorkspaceSwitch()
+    private let h264Latency = WorkspaceSwitch()
+    private let smoothPlayback = WorkspaceSwitch()
+    private let autoHide = WorkspaceSwitch()
+    private let input = WorkspaceSwitch()
+    private let clipboard = WorkspaceSwitch()
+    private let autoClipboard = WorkspaceSwitch()
+    private let pairedAudio = WorkspaceSwitch()
+    private let files = WorkspaceSwitch()
+    private let audio = WorkspaceSwitch()
     private let presets = AccessPresetPicker()
 
     init(store: SettingsStore) throws {
@@ -84,6 +84,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    override func showWindow(_ sender: Any?) {
+        // AppKit selects the first editable field while ordering the window
+        // front, even after selecting a pane cleared the first responder.
+        let opening = window?.isVisible == false
+        super.showWindow(sender)
+        if opening && idServer.currentEditor() != nil { window?.makeFirstResponder(nil) }
+    }
 
     private func setup(_ window: NSWindow) {
         window.backgroundColor = WorkspaceStyle.canvas
@@ -144,9 +152,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         comparison.isSelectable = true
         comparison.setAccessibilityIdentifier("server-comparison-code")
         fingerprint.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        fingerprint.textColor = .secondaryLabelColor
         fingerprint.isSelectable = true
-        fingerprint.lineBreakMode = .byCharWrapping
+        fingerprint.usesSingleLineMode = true
+        fingerprint.setAccessibilityIdentifier("server-key-fingerprint")
         for field in [idServer, relayServer, relayRate, publicKey, socks5, deviceName, fps, rate, screen] {
             field.bezelStyle = .roundedBezel
             field.usesSingleLineMode = true
@@ -165,11 +173,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
             }
         }
         options(directoryProtocol, [
-            ("加密注册（TCP）", "服务器支持时优先选用。设备向服务器登记时也会加密。"),
-            ("RustDesk 开源版（UDP）", "使用开源版服务器时选择。登记信息不加密，桌面和键鼠仍会加密。")
+            ("加密登记", "服务器支持时推荐使用。设备通过 TCP 向服务器登记，登记信息也会加密。"),
+            ("RustDesk 开源版", "使用开源版服务器时选择。通过 UDP 登记设备时不加密，桌面和键鼠仍会加密。")
         ])
         options(strategy, [
-            ("优先 P2P 直连", "推荐。先让两台电脑直接通信，失败后再借助中转服务器。"),
+            ("优先直连", "推荐。先让两台电脑直接通信，失败后再借助中转服务器。"),
             ("仅直连", "不希望经过中转时选用。两台电脑不能直接通信就会连接失败。"),
             ("强制中转", "始终由服务器转发。仅在直连不稳定时考虑，速度可能受服务器带宽限制。")
         ])
@@ -228,12 +236,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         rollbackButton.target = self
         rollbackButton.action = #selector(rollback)
 
-        // These two operations edit a draft. The destructive confirmation
-        // remains a separate system alert, with Cancel as the safe exit.
-        for button in [shareButton, copyCode, clearButton, show, reset, rollbackButton] {
+        for button in [shareButton, copyCode, show, reset, rollbackButton] {
             WorkspaceStyle.apply(.plain, to: button)
         }
-        clearButton.hasDestructiveAction = true
         reset.hasDestructiveAction = true
         presets.control.target = self
         presets.control.action = #selector(applyPreset)
@@ -241,62 +246,62 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         // the row title, so disabled controls can still be explained.
         panels[.server] = SettingsForm([
             ("连接信息", "network", [
-                .init("ID 服务器", idServer, "用设备 ID 找到对方。填写管理员提供的域名或 IP，可附端口。"),
-                .init("服务器公钥", publicKey, "向管理员索取 id_ed25519.pub 中的公钥，切勿粘贴私钥。"),
-                .init("注册方式", directoryProtocol, "按服务端选择。开源版用 UDP，登记信息不加密，桌面和键鼠仍加密。")
+                .init("ID 服务器地址", idServer, "用设备 ID 找到对方。填写管理员提供的域名或 IP，可附端口。"),
+                .init("服务器公钥", publicKey, "填写管理员提供的公钥，用来确认服务器身份。切勿粘贴私钥。"),
+                .init("设备登记方式", directoryProtocol, "请向管理员确认服务器支持哪种方式。开源版登记设备时不加密，桌面和键鼠仍加密。", "按服务器类型选择")
             ]),
-            ("保存前核对身份", "checkmark.shield", [
-                .init("SHA-256 指纹", fingerprint, "请通过可信渠道逐字核对公钥指纹。如果不同，请不要保存。"),
+            ("保存前请与另一台 Mac 核对以下两项", "checkmark.shield", [
+                .init("公钥指纹（SHA-256）", fingerprint, "请通过可信渠道逐字核对公钥指纹。如果不同，请不要保存。", stacked: true),
                 .init("配置核对码", comparison, "用来快速比对两端设置。即使相同，也请核对上面的指纹。")
             ])
         ], advanced: ("中转与带宽", [
             .init("中转服务器", relayServer, "两台电脑无法直连时转发数据。留空时由 ID 服务器指定。"),
-            .init("视频上限 (kbps)", relayRate, "留空或填 0 跟随本机设置。只限制中转流量，不影响直连。")
+            .init("视频上限 (kbps)", relayRate, "留空或填 0 跟随本机设置。只限制中转流量，不影响直连。", "推荐留空，跟随本机设置")
         ]), actions: [shareButton, copyCode, clearButton])
         panels[.network] = SettingsForm([
             ("访问设备", "point.3.connected.trianglepath.dotted", [
-                .init("连接策略", strategy, "优先直连会在两台电脑无法直连时尝试中转。"),
-                .init("尝试 IPv6 直连", ipv6, "网络支持时建议开启，多一种直连方式。关闭后不尝试 IPv6。", "同时保留 IPv4")
+                .init("连接方式", strategy, "优先直连会在两台电脑无法直连时尝试中转。", "推荐优先直连"),
+                .init("尝试 IPv6 直连", ipv6, "网络支持时建议开启，多一种直连方式。关闭后不尝试 IPv6。", "推荐开启，同时保留 IPv4")
             ]),
             ("意外断线", "arrow.clockwise", [
-                .init("断线自动重连", reconnect, "常用收藏建议开启。收藏桌面意外断线时重试，关闭后需要手动重连。", "仅重试收藏的桌面")
+                .init("断线自动重连", reconnect, "常用收藏建议开启。收藏桌面意外断线时重试，关闭后需要手动重连。", "推荐开启，仅重试收藏的桌面")
             ])
         ], advanced: ("旧版代理配置", [
-            .init("代理模式", proxy, "旧版代理配置会阻止 ID 连接。请改选「不使用代理」。"),
+            .init("代理模式", proxy, "旧版代理配置会阻止 ID 连接。请改选「不使用代理」。", "推荐不使用代理"),
             .init("SOCKS5 地址", socks5, "只供查看旧配置，通常无需填写。请勿输入账号或密码。")
         ]))
         panels[.display] = SettingsForm([
             ("画质与帧率", "slider.horizontal.3", [
-                .init("画质偏好", quality, "自动平衡适合日常使用。看小字选高清，网络慢时选流畅。"),
-                .init("帧率上限 (FPS)", fps, "数值越大越耗电，可填 1–120。", "日常用 30，常滚动可试 60"),
-                .init("60 帧平滑显示", smoothPlayback, "连续滚动时建议开启。希望更快响应时可以关闭。", "增加约 12 毫秒缓冲")
+                .init("画质偏好", quality, "自动平衡适合日常使用。看小字选高清，网络慢时选流畅。", "推荐自动平衡"),
+                .init("帧率上限 (FPS)", fps, "数值越大越耗电，可填 1–120。", "推荐 30，常滚动可试 60"),
+                .init("60 帧平滑显示", smoothPlayback, "连续滚动时建议开启，增加约 12 毫秒缓冲。希望更快响应时可以关闭。", "日常推荐关闭，60 帧滚动时可开")
             ]),
             ("远程屏幕", "display", [
-                .init("缩放方式", scale, "适应窗口时显示完整画面。选原始大小可看清细节，可能只看到局部。"),
-                .init("默认显示器", screen, "通过 ID 连接时，可填编号指定先看的屏幕。", "填 0 自动选择")
+                .init("缩放方式", scale, "适应窗口时显示完整画面。选原始大小可看清细节，可能只看到局部。", "推荐适应窗口"),
+                .init("默认显示器", screen, "通过 ID 连接时，可填编号指定先看的屏幕。", "推荐填 0，自动选择")
             ])
         ], advanced: ("编码器、码率与色彩", [
-            .init("编码器", codec, "自动模式让两台电脑选择都支持的压缩方式。"),
-            .init("码率上限 (kbps)", rate, "调低可减少本机发出的流量，画面可能变糊。", "填 0 自动选择"),
-            .init("H.264 低延迟", h264Latency, "60 帧时建议开启以减少发送延迟。关闭后使用兼容模式。"),
-            .init("优先 4:4:4 色彩", color, "彩色小字需要更清晰时建议开启，会增加流量。", "需自动、VP9 或 AV1 编码")
+            .init("编码器", codec, "自动模式让两台电脑选择都支持的压缩方式。", "推荐自动"),
+            .init("码率上限 (kbps)", rate, "调低可减少本机发出的流量，画面可能变糊。", "推荐填 0，自动选择"),
+            .init("H.264 低延迟", h264Latency, "60 帧时建议开启以减少发送延迟。关闭后使用兼容模式。", "推荐开启，减少画面延迟"),
+            .init("优先 4:4:4 色彩", color, "彩色小字需要更清晰时建议开启，会增加流量。需自动、VP9 或 AV1 编码。", "推荐关闭，阅读彩色小字时可开")
         ]))
         panels[.permissions] = SettingsForm([
             ("单项权限", "slider.horizontal.3", [
-                .init("键盘与鼠标", input, "编辑文档时建议开启。连接时请求控制，获准后再启用键鼠。", "获准后可操作远程桌面"),
-                .init("共享剪贴板", clipboard, "日常办公建议开启，配合键鼠权限收发纯文本。", "收发纯文本，需键鼠权限"),
-                .init("文件传输", files, "需要传文件时建议开启。一次收发一个文件，由对方确认方向。", "单文件，逐次确认"),
-                .init("系统音频", audio, "需要听对方声音时建议开启。默认同时开启配对连接请求声音。", "只听系统声音，不含麦克风")
+                .init("键盘与鼠标", input, "编辑文档时建议开启。连接时请求控制，获准后再启用键鼠。", "办公推荐开启，获准后可操作"),
+                .init("共享剪贴板", clipboard, "日常办公建议开启，配合键鼠权限收发纯文本。", "办公推荐开启，收发文字需键鼠权限"),
+                .init("文件传输", files, "需要传文件时建议开启。一次收发一个文件，由对方确认方向。", "办公推荐开启，每次传一个文件"),
+                .init("系统音频", audio, "需要听对方声音时建议开启。默认同时开启配对连接请求声音。", "推荐关闭，需要听对方声音时再开")
             ])
         ], advanced: ("自动同步文本与配对声音", [
-            .init("双向自动同步文本", autoClipboard, "只在可信设备间建议开启。切换 App 仍会同步，避免复制密码。", "新文本会覆盖剪贴板"),
-            .init("配对连接请求声音", pairedAudio, "固定需要声音时建议开启。关闭后仍可在连接面板单次请求。", "仅限配对快连")
+            .init("双向自动同步文本", autoClipboard, "只在可信设备间建议开启。切换 App 仍会同步，避免复制密码。", "推荐关闭，开启后会覆盖剪贴板"),
+            .init("配对连接请求声音", pairedAudio, "固定需要声音时建议开启。关闭后仍可在连接面板单次请求。", "推荐关闭，需先开启系统音频")
         ]), header: presets)
         panels[.general] = SettingsForm([
             ("这台 Mac", "desktopcomputer", [
                 .init("本机名称", deviceName, "对方可看到这个名称。留空显示 Nearwing，建议避免使用真实姓名。"),
-                .init("全屏隐藏工具栏", autoHide, "全屏办公时建议开启。关闭后工具栏会一直显示。", "移到画面边缘可找回"),
-                .init("被控记录级别", logs, "记录保存在内存中，退出后清空。")
+                .init("全屏隐藏工具栏", autoHide, "全屏办公时建议开启。关闭后工具栏会一直显示。", "推荐开启，移到画面边缘可找回"),
+                .init("被控记录级别", logs, "记录保存在内存中，退出后清空。", "推荐警告")
             ]),
             ("设置文件", "doc.text", [
                 .init("文件位置", show, "首次保存后可打开所在文件夹。设置文件可能含个人信息。")
@@ -466,7 +471,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         let warning: String?
         switch pane {
         case .server where directoryProtocol.indexOfSelectedItem == 1:
-            warning = "开源版的注册信息不加密，桌面和键鼠仍加密。"
+            warning = "开源版登记设备时不加密，远程画面和键鼠操作仍加密。"
         case .network where proxy.indexOfSelectedItem != 0:
             warning = "旧版代理设置会阻止 ID 连接。请在高级选项中改为「不使用代理」。"
         default:
@@ -493,7 +498,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         let profile = serverDraft()
         fingerprint.stringValue = profile?.fingerprint ?? "—"
         fingerprint.superview?.needsLayout = true
-        comparison.stringValue = profile.map { $0.comparisonCode + "   " + $0.registrationBadge + " · " + $0.relayLimitLabel } ?? "—"
+        comparison.stringValue = profile.map { $0.comparisonCode + "   中转上限 " + $0.relayLimitLabel } ?? "—"
         shareButton.isEnabled = saved.server != nil && saved.server == profile
         copyCode.isEnabled = shareButton.isEnabled
         clearButton.isEnabled = profile != nil

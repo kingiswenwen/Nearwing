@@ -183,7 +183,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             guide.showWindow(nil)
             return
         }
-        let tour = WelcomeGuide()
+        let tour = WelcomeGuide(progressStore: .standard)
         tour.onNavigate = { [weak self] destination in self?.home?.navigateFromGuide(destination) }
         tour.onClose = { [weak self] in
             WelcomeGuide.markSeen(in: .standard)

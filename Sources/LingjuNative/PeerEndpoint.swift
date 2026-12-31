@@ -14,20 +14,20 @@ enum PeerIssue: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .address: "请填写一个 DDNS 域名或 IP 地址，端口填在单独的输入框。"
-        case .family: "地址不符合所选 IP 版本，或属于保留、映射地址。请核对原始 IP。"
-        case .port: "请填写有效的 TCP 端口。监听端口范围为 1024–65535，连接端口范围为 1–65535。"
+        case .address: "请填写对方 Mac 的域名或 IP 地址，端口号填在「连接端口」。"
+        case .family: "所填地址与选择的地址类型不符，或无法用于直连。请核对 IP 地址和 IPv4、IPv6 选项。"
+        case .port: "请检查连接端口。允许连接本机时填 1024–65535，连接另一台 Mac 时填 1–65535。"
         case .invitation: "请复制被控 Mac 的完整私网连接信息。也可以分别填写地址、端口和校验码。"
-        case .pin: "请从被控 Mac 本次开启的直连窗口复制主机校验码。不要在这里填写密码。"
-        case .pinVersion: "主机校验码版本不兼容。请核对两台 Mac 上的\(Identity.chinese)版本。"
-        case .privateScope: "私网模式仅接受局域网或虚拟组网的私有地址。请核对对方地址和所选网络。"
-        case .changedInterface: "所选网卡或地址已失效，本次监听已停止。请重新连接网络并刷新网卡。"
-        case .local: "没有找到可用的本机地址，请检查当前网卡和 IP 版本。"
-        case .listen: "无法监听。请检查所选地址是否仍在本机、端口是否被其他程序占用。"
+        case .pin: "请从对方 Mac 的按地址连接窗口复制「本次校验码」。不要在这里填写密码。"
+        case .pinVersion: "校验码版本不兼容。请核对两台 Mac 上的\(Identity.chinese)版本。"
+        case .privateScope: "当前仅接受局域网或虚拟网络内的地址。请核对对方地址和所选网络。"
+        case .changedInterface: "所选网卡或地址已失效，本次直连已停止。请重新连接网络并刷新本机地址。"
+        case .local: "没有找到可用的本机地址，请检查当前网络和地址类型。"
+        case .listen: "无法开启直连。请刷新本机地址，并检查端口是否被其他程序占用。"
         case .proxy: "直连不使用应用代理。请先检查「连接与网络」中的代理设置。"
         case .codec: "直连桌面需要自动、H.264 或 H.265 编码，请关闭 4:4:4 后再试。"
         case .policy: "当前连接偏好不允许此路径。请核对「仅中转」和 IPv6 选项。"
-        case .expired: "本次直连验证已结束，临时监听已关闭。"
+        case .expired: "本次直连验证已结束，对方无法再使用本次校验码连接。"
         }
     }
 }
@@ -165,8 +165,8 @@ struct PeerEndpoint: Encodable, Equatable, Sendable {
             case localV6 = "本地 IPv6"
             var hint: String {
                 switch self {
-                case .privateV4: "这是内网 IPv4。外网连接需要指向此 Mac 的公网入口，仅填写 DDNS 无法接通。"
-                case .sharedV4: "这是共享 IPv4 地址，无法直接从公网拨入。请核对网络出口。"
+                case .privateV4: "这是内网 IPv4。仅填写域名无法从外网连接，请确认外网能访问这台 Mac 的端口。"
+                case .sharedV4: "这是共享 IPv4 地址，外网无法直接访问。可尝试让两台 Mac 加入同一虚拟网络。"
                 case .localV6: "这是本地 IPv6 地址，外网直连需要双方都能使用公网 IPv6。"
                 }
             }

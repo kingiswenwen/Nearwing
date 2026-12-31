@@ -170,6 +170,8 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     // Closing the home window is independent of the viewer, transfers and unsaved settings.
     // Re-read externally modified settings on reactivation without wiping an active search.
     func windowDidBecomeKey(_ notification: Notification) {
+        // A menu opened in the background captured the old removal eligibility.
+        if NSApp.isActive { mounted?.deviceMenu?.dismiss() }
         do { try refreshIfNeeded() } catch {
             workspace.warning.isHidden = false
             workspace.needsLayout = true
@@ -216,8 +218,15 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         let hasServer = configuration.server != nil
         let files = page == .transfer
         for button in ui.navigation { button.chosen = button.tag == page.rawValue }
-        window?.title = page.title
+        window?.title = switch page {
+        case .desktop: "连接另一台 Mac"
+        case .transfer: "收发单个文件"
+        case .devices: "管理收藏"
+        }
         window?.setAccessibilityTitle(Identity.name + " · " + page.title)
+        if let window, let split = window.contentViewController as? WorkspaceSplit {
+            split.updateToolbar(in: window, page: page, mode: mode)
+        }
         ui.warning.isHidden = true
         ui.incoming.isHidden = !files
         ui.showIncoming(access)
@@ -227,9 +236,15 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         ui.showBook = page == .devices
         ui.hero.isHidden = ui.showBook
         ui.hero.files = files
-        ui.access.isHidden = page != .desktop && !access.enabled
+        ui.table.rowHeight = files ? 68 : 48
         ui.offlineHint.isHidden = !ui.showBook
-        ui.offlineHint.stringValue = !hasServer ? "离线收藏保存在此 Mac，可在配置服务器后手动导入。" : "当前服务器的收藏仅保存在这台 Mac 上。"
+        if !hasServer {
+            ui.offlineHint.stringValue = "离线收藏保存在本机，配置服务器后可手动导入。"
+        } else {
+            ui.offlineHint.stringValue = devices.isEmpty
+                ? "当前服务器的收藏仅保存在这台 Mac 上。"
+                : "收藏保存在本机。点「管理」编辑名称、配对或移除收藏。"
+        }
         ui.localImport.isHidden =
             !ui.showBook || !hasServer || (try? book.localCandidates(from: store).isEmpty) != false
         ui.access.show(access, device: configuration.deviceName, hasServer: hasServer)
@@ -250,7 +265,8 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         ui.detail.isHidden = ui.ready
         ui.primary.symbol = ""
         ui.secondary.symbol = "square.and.arrow.down"
-        ui.title.stringValue = files ? "准备传输" : "连接另一台 Mac"
+        ui.title.textColor = .labelColor
+        ui.title.stringValue = files ? "准备传输" : "选择连接方式"
         switch mode {
         case .setup:
             ui.primary.symbol = files ? "server.rack" : "link"
@@ -260,12 +276,14 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             if !files { ui.secondary.symbol = "server.rack" }
             ui.hint.stringValue = "可拖入配置文件"
         case .network:
+            ui.primary.symbol = "network"
             ui.detail.stringValue = "当前代理设置无法用于远程连接。"
             ui.primary.rename("调整网络")
             ui.secondary.rename("服务器设置")
             ui.secondary.symbol = "server.rack"
             ui.hint.stringValue = "选择「不使用代理」后再连接"
         case .permissions:
+            ui.primary.symbol = "hand.raised"
             ui.detail.stringValue = "请先允许这台 Mac 请求文件传输。"
             ui.primary.rename("访问权限")
             ui.secondary.rename("返回桌面")
@@ -277,11 +295,10 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             ui.primary.symbol = files ? "arrow.up.arrow.down" : "arrow.right"
             let path: String
             switch configuration.connection.strategy {
-            case .preferDirect: path = "优先 P2P 直连"
+            case .preferDirect: path = "优先直连"
             case .forceRelay: path = "仅中转"
             case .directOnly: path = "仅直连"
             }
-            ui.title.stringValue = files ? "请求单文件传输" : "快速连接"
             ui.hint.stringValue = "选择左侧设备，或直接输入对方的 ID。"
             ui.deviceID.toolTip = path + "。按回车选择验证方式，不会自动收藏。"
             ui.deviceID.setAccessibilityHelp(ui.deviceID.toolTip)
@@ -305,7 +322,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
         WorkspaceStyle.help(ui.primary, instructions.0)
         WorkspaceStyle.help(ui.secondary, instructions.1)
-        ui.section.stringValue = ui.showBook ? "全部收藏" : files ? "收发设备" : "收藏设备"
+        ui.updatePrimary()
         ui.needsLayout = true
         ui.needsDisplay = true
     }
@@ -351,6 +368,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     private func refreshRow(_ id: String) {
+        updateDeviceNotes()
         guard let mounted, let index = visibleDevices.firstIndex(where: { $0.id == id }),
               let cell = mounted.table.view(atColumn: 0, row: index, makeIfNecessary: false) as? DeviceCell,
               cell.device == visibleDevices[index] else { return }
@@ -387,19 +405,34 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         visibleDevices.indices.contains(table.selectedRow) ? visibleDevices[table.selectedRow] : nil
     }
 
+    private func updateDeviceNotes() {
+        guard let ui = mounted else { return }
+        let device = selected ?? (visibleDevices.count == 1 ? visibleDevices.first : nil)
+        let pair: PairStatus? = device.map {
+            verified.contains($0.id) ? .verified : pairing[$0.id] ?? .unknown
+        }
+        ui.notes.show(device, presence: device.map { presence[$0.id] ?? .unknown },
+                      pairing: pair, hasServer: configuration.server != nil)
+    }
+
     func controlTextDidChange(_ obj: Notification) {
         guard let mounted else { return }
         if obj.object as? NSSearchField === mounted.search { applySearch() }
-        else if obj.object as? NSTextField === mounted.deviceID, page == .transfer {
-            fileRecipient = nil
-            table.deselectAll(nil)
+        else if obj.object as? NSTextField === mounted.deviceID {
+            if page == .transfer {
+                fileRecipient = nil
+                table.deselectAll(nil)
+            }
+            mounted.updatePrimary()
         }
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        updateDeviceNotes()
         guard page == .transfer, mounted?.ready == true, let selected else { return }
         fileRecipient = selected
         deviceID.stringValue = Device.prettyID(selected.id)
+        mounted?.updatePrimary()
     }
 
     @objc func resetSearch() {
@@ -440,8 +473,16 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         ui.emptyIcon.image = WorkspaceStyle.icon(
             devices.isEmpty ? "star" : "magnifyingglass", .secondaryLabelColor, size: 28)
         ui.meter.stringValue = devices.isEmpty ? "" : "\(visibleDevices.count) 台"
+        if search.stringValue.trimmingCharacters(in: .whitespaces).isEmpty {
+            ui.section.stringValue = ui.showBook ? "全部设备" : page == .transfer ? "选择设备" : "收藏设备"
+        } else {
+            ui.section.stringValue = "搜索结果"
+        }
         ui.search.isHidden = devices.isEmpty
         ui.add.rename("添加设备")
+        WorkspaceStyle.apply(ui.showBook || devices.isEmpty ? .primary : .plain, to: ui.add)
+        updateDeviceNotes()
+        ui.updatePrimary()
         ui.needsLayout = true
     }
 
@@ -501,15 +542,16 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             let entry: (String, String) = switch action {
             case .desktop: ("display", "选择这次的验证方式和共享范围。推荐先仅查看。")
             case .pair: ("key", "在两台 Mac 上核对公钥指纹。只为经常访问、彼此信任的设备配对。")
-            case .files: ("folder", allowed ? "向这台 Mac 请求收发一个文件。" : "请先在访问权限中打开文件传输。")
+            case .files: ("folder", allowed ? "向这台 Mac 请求收发一个文件。" : "请在访问权限中打开文件传输")
             case .copy: ("doc.on.doc", "复制设备 ID，不复制密码或配对信息。")
             case .edit: ("pencil", "修改本机收藏的设备名称和 ID，不改动远程设备。")
             case .remove: ("star.slash", "确认后只移除本机收藏。不会撤销配对信任。")
             }
             item.image = NSImage(systemSymbolName: entry.0, accessibilityDescription: nil)
             item.toolTip = entry.1
-            if action == .remove {
-                if !allowed { item.toolTip = "请先将主窗口置于前台。" }
+            if action == .remove, let reason = removalBlockReason {
+                item.toolTip = reason
+                if #available(macOS 14.4, *) { item.subtitle = reason }
             }
             item.representedObject = DeviceSelection(
                 device: visibleDevices[row], server: configuration.server, action: action)
@@ -575,7 +617,11 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             if page == .desktop { openPeer?() } else { serverSettings() }
         case .network: settings(.network)
         case .permissions: settings(.permissions)
-        case .desktop, .files: startByID(files: page == .transfer)
+        case .desktop, .files:
+            // Return from NSTextField bypasses a disabled button.
+            workspace.updatePrimary()
+            guard workspace.primary.isEnabled else { return }
+            startByID(files: page == .transfer)
         case .devices: break
         }
     }
@@ -738,48 +784,13 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     @objc func newDevice() { edit(nil) }
 
-    static func bookmarkPrompt(for prior: Device?, canRemove: Bool) -> NSAlert {
-        let dialog = NSAlert()
-        dialog.messageText = prior == nil ? "收藏设备" : "编辑设备"
-        dialog.informativeText = "仅保存名称和 ID。收藏设备不会授予远程访问权限。"
-        WorkspaceStyle.help(dialog.addButton(withTitle: "保存"), "把名称和 ID 保存到本机收藏。不会连接设备或授予权限。")
-        let actionButton = dialog.addButton(withTitle: "取消")
-        actionButton.keyEquivalent = "\u{1b}"
-        WorkspaceStyle.help(actionButton, "返回上一步，放弃本次操作。")
-        if prior != nil {
-            let remove = dialog.addButton(withTitle: "移除收藏…")
-            remove.hasDestructiveAction = true
-            remove.keyEquivalent = ""
-            remove.isEnabled = canRemove
-            WorkspaceStyle.help(remove, canRemove ? "确认后只移除这条收藏，保留设备信任。" : "请在「我的设备」中选择相应收藏后移除。")
-        }
-        return dialog
-    }
-
     private func edit(_ prior: Device?, prefilledID: String? = nil) {
         let original = configuration
         let removalOwner = prior != nil && canRemoveBookmark && selected == prior ? window : nil
-        let dialog = Self.bookmarkPrompt(for: prior, canRemove: removalOwner != nil)
-        let alias = NSTextField(string: prior?.alias ?? "")
-        alias.setAccessibilityLabel("设备名称")
-        alias.placeholderString = "设备名称，例如书房的 Mac"
-        WorkspaceStyle.help(alias, "取一个自己认得的名字，方便在本机收藏中查找。")
-        let id = NSTextField(string: prior?.id ?? prefilledID ?? mounted?.deviceID.stringValue ?? "")
-        if prefilledID != nil { id.isEditable = false }
-        id.setAccessibilityLabel("设备 ID")
-        id.placeholderString = "对方的设备 ID"
-        WorkspaceStyle.help(id, "填写对方分享的设备 ID。请不要在这里输入密码。")
-        let panel = NSStackView(views: [alias, id])
-        panel.orientation = .vertical
-        panel.alignment = .leading
-        panel.spacing = 10
-        for field in [alias, id] {
-            field.controlSize = .large
-            field.widthAnchor.constraint(equalToConstant: 320).isActive = true
-        }
-        panel.frame = NSRect(origin: .zero, size: panel.fittingSize)
-        dialog.accessoryView = panel
-        dialog.window.initialFirstResponder = alias
+        let dialog = BookmarkEditorPanel(
+            device: prior, canRemove: removalOwner != nil,
+            initialID: prefilledID ?? mounted?.deviceID.stringValue ?? "", locksID: prefilledID != nil)
+        dialog.appearance = window?.appearance
         while true {
             let choice = dialog.runModal()
             guard choice == .alertFirstButtonReturn || choice == .alertThirdButtonReturn else { return }
@@ -795,15 +806,15 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                     try finishRemoval(decision, device: prior, snapshot: original)
                     return
                 }
-                let next = try Device(id: id.stringValue, alias: alias.stringValue)
+                let next = try dialog.draft
                 guard next.id != access.id else { throw DeviceIssue.thisMac }
                 try book.replace(prior, with: next)
                 mounted?.search.stringValue = ""
                 try reloadSettings()
                 return
             } catch {
-                if error is DeviceIssue && (error as? DeviceIssue) != .stale {
-                    dialog.informativeText = error.localizedDescription
+                if let issue = error as? DeviceIssue, issue != .stale {
+                    dialog.showError(issue)
                 } else {
                     presentError(error)
                     return
@@ -812,9 +823,13 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
     }
 
-    private var canRemoveBookmark: Bool {
-        NSApp.isActive && window?.isKeyWindow == true && window?.attachedSheet == nil
+    private var removalBlockReason: String? {
+        if window?.attachedSheet != nil { return "请先关闭主窗口的对话框" }
+        guard NSApp.isActive, window?.isKeyWindow == true else { return "切回主窗口后重新打开菜单" }
+        return nil
     }
+
+    private var canRemoveBookmark: Bool { removalBlockReason == nil }
 
     private func removeDevice() { if let selected { remove(selected) } }
     private func remove(_ device: Device) {
@@ -846,6 +861,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         table.deselectAll(nil)
         fileRecipient = nil
         deviceID.stringValue = Device.prettyID(device.id)
+        mounted?.updatePrimary()
     }
 
     func focusID() {
@@ -1298,7 +1314,6 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         guard value != access else { return }
         access = value
         mounted?.showIncoming(value)
-        mounted?.access.isHidden = page != .desktop && !value.enabled
         mounted?.needsLayout = true
         mounted?.access.show(value, device: configuration.deviceName, hasServer: configuration.server != nil)
     }
@@ -1320,9 +1335,9 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         alert.messageText = "连接两台 Mac"
         alert.informativeText = """
             按地址连接（⌘J）
-            两端先加入同一局域网或虚拟网络。被控 Mac 选「允许连接本机」，选择网卡、端口并设置独立密码。取消「仅发测试图」后可选择屏幕并开启共享。
+            两端先加入同一局域网或虚拟网络。被控 Mac 选「允许连接本机」，确认本机地址和连接端口，设置独立密码。取消「仅发测试图」后可选择屏幕并开启共享。
 
-            控制端可粘贴私网连接信息，或填写对方 IP、端口和本次主机校验码。使用公网或 DDNS 时请选择对应的网络方式。核对身份后再输入密码。被控端关闭窗口即停止监听。
+            可粘贴私网连接信息，或填入对方地址、连接端口和校验码。使用外网地址时请选择「公网 / 其他地址」。核对身份后再输入密码。被控端关闭窗口即停止直连。
 
             设备 ID 连接
             两台 Mac 使用相同的服务器与公钥。要从另一端控制这台 Mac，在本机「被控设置」选择显示器并开启被控。另一端输入本机 ID，选「请求控制」，看到画面后点「启用键鼠」。交换方向前先断开。

@@ -61,6 +61,9 @@ struct LocalAccess: Equatable {
     static let edge = NSColor.separatorColor
     static let accent = NSColor.controlAccentColor
     static let selection = accent
+    // Keep a visible neutral selection after an appearance change, even
+    // while the window is behind another one. Cache no resolved label tint.
+    static let inactiveSelection = adaptive(0xD5D5D8, 0x505055)
     // The alternate table label is white even with a yellow system accent.
     // Keep the fill identical to native controls and adapt only the foreground.
     static let selectedText = accentForeground(onSelection: true)
@@ -135,8 +138,11 @@ struct LocalAccess: Equatable {
     }
 
     static func configure(_ picker: NSSegmentedControl) {
+        // Automatic role can choose the neutral tab material for a picker.
+        if #available(macOS 27, *) { picker.role = .valueSelection }
         picker.segmentStyle = .rounded
         picker.segmentDistribution = .fillEqually
+        picker.selectedSegmentBezelColor = selection
     }
 
     static func configureAccessPresets(_ picker: NSSegmentedControl) {
@@ -256,6 +262,7 @@ struct LocalAccess: Equatable {
     fileprivate(set) var kind: Style
     override var isEnabled: Bool {
         didSet {
+            if !isEnabled { hovered = false }
             if oldValue != isEnabled { WorkspaceStyle.updateTint(kind, on: self) }
         }
     }
@@ -310,13 +317,15 @@ struct LocalAccess: Equatable {
     private var activeSelection = true
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard kind == .navigation else { return }
+        guard !isBordered else { return }
+        hovered = false
         WorkspaceStyle.followWindow(self, action: #selector(windowActivity(_:)))
         activeSelection = window?.isVisible != true || window?.isKeyWindow == true
     }
 
     @objc private func windowActivity(_ notification: Notification) {
         activeSelection = notification.name == NSWindow.didBecomeKeyNotification
+        if !activeSelection { hovered = false }
         if chosen { needsDisplay = true }
     }
 
@@ -330,15 +339,18 @@ struct LocalAccess: Equatable {
         addTrackingArea(zone)
         tracking = zone
     }
-    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseEntered(with event: NSEvent) { hovered = isEnabled }
     override func mouseExited(with event: NSEvent) { hovered = false }
 
     override func draw(_ dirtyRect: NSRect) {
         if isBordered { super.draw(dirtyRect); return }
         if isEnabled && (chosen || hovered || isHighlighted) {
-            let selectedFill = activeSelection ? WorkspaceStyle.selection : NSColor.unemphasizedSelectedContentBackgroundColor
+            let selectedFill = activeSelection ? WorkspaceStyle.selection : WorkspaceStyle.inactiveSelection
             let fill = chosen ? selectedFill : NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.13 : 0.06)
             WorkspaceStyle.box(bounds, min(WorkspaceStyle.selectionRadius, bounds.height / 2), fill)
+            if chosen && isHighlighted {
+                WorkspaceStyle.box(bounds, WorkspaceStyle.selectionRadius, .black.withAlphaComponent(0.12))
+            }
         }
         guard kind == .navigation else { super.draw(dirtyRect); return }
         let ink: NSColor = !isEnabled ? .disabledControlTextColor : (chosen && activeSelection ? WorkspaceStyle.selectedText : .labelColor)

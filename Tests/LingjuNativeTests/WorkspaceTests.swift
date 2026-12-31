@@ -176,7 +176,7 @@ struct WorkspaceTests {
         home.select(.transfer)
         #expect(home.intent == .setup && ui.hero.files && ui.deviceID.isHidden)
         home.select(.devices)
-        #expect(home.intent == .devices && ui.hero.isHidden && ui.access.isHidden && ui.localImport.isHidden)
+        #expect(home.intent == .devices && ui.hero.isHidden && !ui.access.isHidden && ui.localImport.isHidden)
         #expect(!FileManager.default.fileExists(atPath: store.file.deletingLastPathComponent().path))
         let saved = try Device(id: "671538904", alias: "书房")
         try DeviceBook(store: store, server: nil).add(saved)
@@ -436,16 +436,17 @@ struct WorkspaceTests {
     @Test func editorOffersRemovalOnlyForAnExistingForegroundBookmark() throws {
         _ = NSApplication.shared
         let desk = try Device(id: "728615094", alias: "工作室")
-        let add = HomeWindowController.bookmarkPrompt(for: nil, canRemove: true)
-        #expect(add.buttons.map(\.title) == ["保存", "取消"])
+        let add = BookmarkEditorPanel(device: nil, canRemove: true)
+        #expect(add.saveButton.title == "保存" && add.cancelButton.title == "取消")
+        #expect(add.removeButton.isHidden && !add.removeButton.isEnabled)
         for allowed in [false, true] {
-            let editor = HomeWindowController.bookmarkPrompt(for: desk, canRemove: allowed)
-            editor.layout()
-            #expect(editor.buttons.map(\.title) == ["保存", "取消", "移除收藏…"])
-            let remove = try #require(editor.buttons.last)
+            let editor = BookmarkEditorPanel(device: desk, canRemove: allowed)
+            editor.contentView?.layoutSubtreeIfNeeded()
+            let remove = editor.removeButton
+            #expect(remove.title == "移除收藏…")
             #expect(remove.isEnabled == allowed && !remove.isHidden)
             #expect(remove.hasDestructiveAction && remove.keyEquivalent.isEmpty)
-            #expect(remove.cell !== editor.window.defaultButtonCell)
+            #expect(remove.cell !== editor.defaultButtonCell)
         }
     }
 
@@ -862,7 +863,7 @@ extension WorkspaceTests {
                 home.select(page)
                 window.contentView?.layoutSubtreeIfNeeded()
                 #expect(content.scroll.frame.height == content.table.rowHeight)
-                #expect(content.table.rowHeight <= 50)
+                #expect(content.table.rowHeight == (page == .transfer ? 68 : 48))
                 #expect(content.header.isHidden == (page == .transfer))
                 #expect(content.primary.kind == .primary)
                 #expect(content.permissions.title.contains("日常办公"))
@@ -1338,6 +1339,12 @@ extension WorkspaceTests {
         window.appearance = NSAppearance(named: appearance)
         let settings = try #require(prefs.window)
         settings.appearance = window.appearance
+        window.effectiveAppearance.performAsCurrentDrawingAppearance {
+            let fill = WorkspaceStyle.inactiveSelection.usingColorSpace(.sRGB)
+            let surface = WorkspaceStyle.surface.usingColorSpace(.sRGB)
+            let difference = (fill?.redComponent ?? 0) - (surface?.redComponent ?? 0)
+            #expect(appearance == .darkAqua ? difference > 0.1 : difference < -0.1)
+        }
         let ui = home.workspace
         prefs.select(.permissions)
         let split = try #require(settings.contentViewController as? NSSplitViewController)
@@ -1359,12 +1366,24 @@ extension WorkspaceTests {
             let nav = try #require(ui.navigation.first { $0.chosen })
             #expect(nav.contentTintColor == pane.contentTintColor && nav.frame.height == pane.frame.height)
             if page != .devices {
+                #expect(!ui.primary.isEnabled && ui.primary.bezelColor == nil)
+                home.prepareIDReview(desk)
+                #expect(ui.primary.isEnabled)
                 #expect(ui.primary.bezelColor == save.bezelColor && ui.primary.frame.height == save.frame.height)
             }
             let cell = try #require(ui.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? DeviceCell)
             ui.table.selectRowIndexes([0], byExtendingSelection: false)
             window.display()
             #expect(cell.backgroundStyle == .emphasized)
+            #expect(!cell.status.isHidden && !cell.pairing.isHidden)
+            if page == .transfer {
+                #expect(cell.open.isHidden && cell.recent.isHidden)
+                #expect(!cell.status.frame.intersects(cell.pairing.frame))
+                #expect(!cell.pairing.frame.intersects(cell.more.frame))
+            } else {
+                #expect(cell.open.bezelColor == .white)
+                #expect(cell.open.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .black)
+            }
             #expect(cell.status.textColor == WorkspaceStyle.selectedText)
             #expect(cell.pairing.textColor == WorkspaceStyle.selectedText)
             #expect(cell.more.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == WorkspaceStyle.selectedText)
@@ -1375,8 +1394,75 @@ extension WorkspaceTests {
             ui.table.deselectAll(nil)
             window.display()
             #expect(cell.status.textColor == WorkspaceStyle.positive && cell.pairing.textColor == WorkspaceStyle.positive)
-            #expect(cell.more.contentTintColor == .secondaryLabelColor)
+            #expect(cell.more.contentTintColor == .secondaryLabelColor && cell.open.bezelColor == nil)
         }
         #expect(try store.load() == config)
+    }
+}
+
+extension WorkspaceTests {
+    @Test func narrowRecipientKeepsStatusBelowManagementWithPersistentScrollbars() throws {
+        _ = NSApplication.shared
+        let cell = DeviceCell(frame: NSRect(x: 0, y: 0, width: 232, height: 68))
+        cell.isRecipient = true
+        cell.populate(try Device(id: "123456789", alias: "书房"), presence: .unknown,
+                      pair: .unknown, last: nil, action: "收发")
+        cell.layoutSubtreeIfNeeded()
+        for label in [cell.status, cell.pairing] {
+            #expect(cell.bounds.contains(label.frame) && label.intrinsicContentSize.width <= label.frame.width)
+            #expect(!label.frame.intersects(cell.more.frame))
+        }
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func hoverPressAndDisableLeaveNoStaleHighlight(appearance: NSAppearance.Name) throws {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 180, height: 80),
+                              styleMask: .titled, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.appearance = NSAppearance(named: appearance)
+        let button = WorkspaceButton("文件传输", symbol: "folder", kind: .navigation)
+        button.frame = NSRect(x: 0, y: 0, width: 180, height: WorkspaceStyle.navigationHeight)
+        window.contentView?.addSubview(button)
+        let toggle = WorkspaceSwitch()
+        toggle.sizeToFit()
+        toggle.setFrameOrigin(NSPoint(x: 4, y: 44))
+        window.contentView?.addSubview(toggle)
+        window.display()
+        let entry = try #require(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil))
+        func rendered() throws -> Data {
+            let bitmap = try #require(button.bitmapImageRepForCachingDisplay(in: button.bounds))
+            button.cacheDisplay(in: button.bounds, to: bitmap)
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+        let normal = try rendered()
+        button.mouseEntered(with: entry)
+        let hovered = try rendered()
+        #expect(hovered != normal)
+        button.highlight(true)
+        #expect(try rendered() != hovered)
+        button.highlight(false)
+        button.isEnabled = false
+        button.mouseEntered(with: entry)
+        button.isEnabled = true
+        #expect(try rendered() == normal)
+        button.mouseEntered(with: entry)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        #expect(try rendered() == normal)
+        let layer = try #require(toggle.layer)
+        let off = try #require(layer.backgroundColor)
+        #expect(off.alpha > 0.25)
+        toggle.state = .on
+        #expect(layer.backgroundColor == nil)
+        toggle.state = .off
+        #expect(layer.backgroundColor == off)
+        let picker = NSSegmentedControl(labels: ["连接", "允许连接"], trackingMode: .selectOne, target: nil, action: nil)
+        WorkspaceStyle.configure(picker)
+        #expect(picker.selectedSegmentBezelColor == WorkspaceStyle.selection)
+        if #available(macOS 27, *) { #expect(picker.role == .valueSelection) }
     }
 }

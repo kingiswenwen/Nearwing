@@ -5,6 +5,7 @@ import AppKit
     private static let address = NSToolbarItem.Identifier("Nearwing.address")
     private static let permissions = NSToolbarItem.Identifier("Nearwing.permissions")
     private static let preferences = NSToolbarItem.Identifier("Nearwing.settings")
+    private static let help = NSToolbarItem.Identifier("Nearwing.help")
     private weak var home: HomeWindowController?
 
     func install(_ workspace: WorkspaceView, in window: NSWindow, home: HomeWindowController) {
@@ -35,28 +36,46 @@ import AppKit
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace, Self.address, Self.permissions, Self.preferences]
+        [.toggleSidebar, .sidebarTrackingSeparator, .flexibleSpace]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+        toolbarDefaultItemIdentifiers(toolbar) + [Self.address, Self.permissions, Self.help, Self.preferences]
+    }
+
+    func updateToolbar(in window: NSWindow, page: WorkspacePage, mode: WorkspaceIntent) {
+        guard let toolbar = window.toolbar else { return }
+        // Keep alternate routes available without duplicating the visible actions.
+        let commands: [NSToolbarItem.Identifier] = switch mode {
+        case .desktop: [Self.help, Self.preferences]
+        case .setup where page == .desktop: [Self.help, Self.permissions, Self.preferences]
+        case .permissions: [Self.address, Self.preferences]
+        default: [Self.address, Self.permissions, Self.preferences]
+        }
+        let fixed = toolbarDefaultItemIdentifiers(toolbar).count
+        guard toolbar.items.dropFirst(fixed).map(\.itemIdentifier) != commands else { return }
+        while toolbar.items.count > fixed { toolbar.removeItem(at: fixed) }
+        for id in commands { toolbar.insertItem(withItemIdentifier: id, at: toolbar.items.count) }
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        let command: (String, String, Selector)
+        let command: (title: String, symbol: String, action: Selector, help: String)
         switch id {
-        case Self.address: command = ("按地址连接  ⌘J", "link", #selector(HomeWindowController.showDirect))
-        case Self.permissions: command = ("访问权限", "hand.raised", #selector(HomeWindowController.showPermissions))
-        case Self.preferences: command = ("设置  ⌘,", "gearshape", #selector(HomeWindowController.openSettings))
+        case Self.address: command = ("按地址连接", "link", #selector(HomeWindowController.showDirect), "按地址连接  ⌘J")
+        case Self.permissions: command = ("访问权限", "hand.raised", #selector(HomeWindowController.showPermissions), "设置向对方请求的权限")
+        case Self.preferences: command = ("设置", "gearshape", #selector(HomeWindowController.openSettings), "设置  ⌘,")
+        case Self.help: command = ("连接帮助", "questionmark.circle", #selector(HomeWindowController.showHelp), "查看两台 Mac 的连接步骤")
         default: return nil
         }
         let item = NSToolbarItem(itemIdentifier: id)
-        item.label = command.0
-        item.toolTip = command.0
-        item.image = NSImage(systemSymbolName: command.1, accessibilityDescription: command.0)
+        item.label = command.title
+        item.title = command.title
+        item.toolTip = command.help
+        item.image = NSImage(systemSymbolName: command.symbol, accessibilityDescription: nil)
+        item.isBordered = true
         item.target = home
-        item.action = command.2
+        item.action = command.action
         return item
     }
 }
