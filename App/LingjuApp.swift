@@ -146,7 +146,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
                 app.terminate(nil)
                 return
             }
-            let controller = try HomeWindowController(store: store)
+            let controller = try HomeWindowController(store: store, pairLookup: ViewerPair.hasLocalRecord)
             home = controller
             controller.openGuide = { [weak self] in self?.showGuide() }
             let coordinator = HostCoordinator(
@@ -184,6 +184,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             return
         }
         let tour = WelcomeGuide()
+        tour.onNavigate = { [weak self] destination in self?.home?.navigateFromGuide(destination) }
         tour.onClose = { [weak self] in
             WelcomeGuide.markSeen(in: .standard)
             self?.guide = nil

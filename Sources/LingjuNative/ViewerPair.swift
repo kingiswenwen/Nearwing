@@ -31,6 +31,12 @@ struct ViewerPair {
         catch { throw ViewerError.pairingUnavailable }
     }
 
+    static func hasLocalRecord(_ settings: ClientSettings, id: String) throws -> Bool {
+        let keychain = HostKeychain()
+        let pair = try ViewerPair(settings, id: id, secrets: keychain)
+        return try keychain.contains(pair.account)
+    }
+
     func exists() throws -> Bool { try shortcutKey() != nil }
 
     // Only a missing key should open the ordinary connection dialog.

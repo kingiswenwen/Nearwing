@@ -63,6 +63,59 @@ struct DeviceBookTests {
 }
 
 extension DeviceBookTests {
+    @Test func connectionTimesCoverMoreThanTheQuickMenuAndStayLocalToTheLaunch() throws {
+        let server = ServerProfile(
+            idServer: "desk.example.test", relayServer: "",
+            publicKey: Data(0..<32).base64EncodedString())
+        let saved = try (1...6).map { try Device(id: "10000\($0)", alias: "设备 \($0)") }
+        var access = QuickAccess()
+        access.update(server: server, bookmarks: saved)
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        for (index, device) in saved.enumerated() {
+            access.connected(device, server: server, at: start.addingTimeInterval(Double(index)))
+        }
+        #expect(access.recent == Array(saved.reversed().prefix(5)))
+        #expect(access.lastConnections.count == saved.count)
+        #expect(access.lastConnections[saved[0].id] == start)
+
+        let later = start.addingTimeInterval(60)
+        access.connected(saved[0], server: server, desktop: false, at: later)
+        #expect(access.lastConnections[saved[0].id] == later)
+        #expect(access.lastDesktop == saved.last)
+        var relaunched = QuickAccess()
+        relaunched.update(server: server, bookmarks: saved)
+        #expect(relaunched.lastConnections.isEmpty)
+    }
+
+    @Test func connectionTimesRejectStaleTargetsAndClearOnRemovalOrProfileChange() throws {
+        let server = ServerProfile(
+            idServer: "desk.example.test", relayServer: "",
+            publicKey: Data(0..<32).base64EncodedString())
+        var other = server
+        other.publicKey = Data(1...32).base64EncodedString()
+        let saved = try Device(id: "987654321", alias: "A")
+        let renamed = try Device(id: saved.id, alias: "B")
+        let temporary = try Device(id: "123456789", alias: "临时设备")
+        let first = Date(timeIntervalSince1970: 1_700_000_000)
+        var access = QuickAccess()
+        access.update(server: server, bookmarks: [saved])
+        access.connected(temporary, server: server)
+        access.connected(saved, server: other)
+        #expect(access.lastConnections.isEmpty)
+        access.connected(saved, server: server, at: first)
+        access.update(server: server, bookmarks: [renamed])
+        access.connected(saved, server: server, at: first.addingTimeInterval(60))
+        #expect(access.lastConnections == [renamed.id: first])
+        access.update(server: server, bookmarks: [])
+        access.connected(renamed, server: server)
+        access.update(server: server, bookmarks: [renamed])
+        #expect(access.lastConnections.isEmpty)
+        access.connected(renamed, server: server)
+        access.update(server: other, bookmarks: [renamed])
+        access.connected(renamed, server: server)
+        #expect(access.lastConnections.isEmpty)
+    }
+
     @Test func quickAccessIsScopedToLiveBookmarksAndTheCurrentProfile() throws {
         let first = try Device(id: "123456789", alias: "A")
         let second = try Device(id: "987654321", alias: "B")
@@ -104,7 +157,9 @@ extension DeviceBookTests {
             publicKey: Data(1...32).base64EncodedString())
         try local.save(settings)
         let desk = try Device(id: "123456789", alias: "工作室")
-        try DeviceBook(store: local, server: settings.server).add(desk)
+        let book = DeviceBook(store: local, server: settings.server)
+        try book.add(desk)
+        let original = try Data(contentsOf: book.file)
         let home = try HomeWindowController(store: local)
         home.populateQuickAccess(menu)
         #expect(menu.items.contains { $0.title.contains(desk.alias) && $0.action != nil })
@@ -113,6 +168,7 @@ extension DeviceBookTests {
         home.populateQuickAccess(menu)
         #expect(!menu.items.contains { $0.title.hasPrefix("重新连接") })
         home.recordApproved(desk, server: server, desktop: true)
+        #expect(try Data(contentsOf: book.file) == original)
         home.populateQuickAccess(menu)
         #expect(menu.items.contains { $0.title == "重新连接“工作室”…" && $0.action != nil })
         #expect(!home.hasPreview)

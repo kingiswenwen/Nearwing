@@ -8,6 +8,14 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private var configuration: ClientSettings
     private var book: DeviceBook
     private var quick = QuickAccess()
+    typealias PairLookup = @Sendable (ClientSettings, String) throws -> Bool
+    private let pairLookup: PairLookup?
+    private var pairing: [String: PairStatus] = [:]
+    private var presence: [String: DevicePresence] = [:]
+    private var verified: Set<String> = []
+    private var pairTasks: [String: Task<Void, Never>] = [:]
+    var openFileRequest: (() -> Void)?
+    private var fileRecipient: Device?
     private var devices: [Device]
     private(set) var visibleDevices: [Device] = []
     private(set) var page: WorkspacePage = .desktop
@@ -34,7 +42,8 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private var transfer: TransferWindowController?
     var hasPreview: Bool { preview != nil }
 
-    init(store: SettingsStore) throws {
+    init(store: SettingsStore, pairLookup: PairLookup? = nil) throws {
+        self.pairLookup = pairLookup
         self.store = store
         configuration = try store.load()
         book = DeviceBook(store: store, server: configuration.server)
@@ -51,19 +60,20 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     // Keep the controller, settings and active connections independent of
     // the window's backing layers. Rebuild just the closed window on demand.
     private func makeWindow() -> WorkspaceView {
-        let content = WorkspaceView(frame: NSRect(origin: .zero, size: WorkspaceView.initialSize))
+        let size = WorkspaceView.initialSize
+        let content = WorkspaceView(frame: NSRect(x: 0, y: 0, width: size.width - WorkspaceStyle.rail, height: size.height))
         mounted = content
         let window = NSWindow(
-            contentRect: content.bounds,
+            contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: true)
-        window.title = Identity.chinese + " " + Identity.buildLabel
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
+        window.title = page.title
+        window.setAccessibilityTitle(Identity.name + " · " + page.title)
         window.backgroundColor = WorkspaceStyle.canvas
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 828, height: 584)
-        window.contentView = content
+        window.minSize = NSSize(width: 804, height: 516)
+        let split = WorkspaceSplit()
+        split.install(content, in: window, home: self)
         self.window = window
         window.delegate = self
         setUp()
@@ -74,6 +84,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         } else {
             window.center()
         }
+        window.contentView?.layoutSubtreeIfNeeded()
         return content
     }
 
@@ -88,12 +99,12 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
         let controls: [(NSControl, Selector)] = [
             (ui.guide, #selector(showGuide)), (ui.direct, #selector(showDirect)),
-            (ui.host, #selector(showHost)), (ui.access.edit, #selector(showHost)),
+            (ui.sidebar.host, #selector(showHost)), (ui.access.edit, #selector(showHost)),
             (ui.access.stop, #selector(endAccess)), (ui.access.copy, #selector(copyLocalID)),
-            (ui.help, #selector(showHelp)), (ui.preferences, #selector(openSettings)),
-            (ui.directory, #selector(serverSettings)), (ui.preview, #selector(testPattern)),
+            (ui.sidebar.help, #selector(showHelp)), (ui.sidebar.preferences, #selector(openSettings)),
+            (ui.permissions, #selector(showPermissions)), (ui.incoming, #selector(showIncoming)), (ui.sidebar.preview, #selector(testPattern)),
             (ui.fastPreview, #selector(previewFullHD)),
-            (ui.benchmark, #selector(performance)), (ui.primary, #selector(primaryAction)),
+            (ui.sidebar.benchmark, #selector(performance)), (ui.primary, #selector(primaryAction)),
             (ui.secondary, #selector(secondaryAction)), (ui.deviceID, #selector(primaryAction)),
             (ui.add, #selector(newDevice)), (ui.clearSearch, #selector(resetSearch)),
             (ui.localImport, #selector(importLocal)),
@@ -103,6 +114,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             control.action = action
         }
         search.delegate = self
+        deviceID.delegate = self
         table.target = self
         table.delegate = self
         table.dataSource = self
@@ -114,7 +126,21 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
 
     @objc private func showGuide() { openGuide?() }
-    @objc private func showDirect() { openPeer?() }
+    @objc func showDirect() { openPeer?() }
+    @objc func showPermissions() { settings(.permissions) }
+    @objc private func showIncoming() { openFileRequest?() }
+
+    func navigateFromGuide(_ destination: WelcomeGuide.Destination) {
+        switch destination {
+        case .server: serverSettings()
+        case .host: showHost()
+        case .connect: showDesktop(); focusID()
+        case .direct: showDirect()
+        case .permissions: showPermissions()
+        case .devices: showDevices()
+        case .files: showFiles()
+        }
+    }
 
     @objc private func navigate(_ sender: NSButton) {
         if let next = WorkspacePage(rawValue: sender.tag) { select(next) }
@@ -130,6 +156,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             workspace.hero.layer?.add(fade, forKey: "changePage")
         }
         page = value
+        fileRecipient = nil
         deviceID.stringValue = ""
         search.stringValue = ""
         reloadList()
@@ -144,8 +171,8 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     // Re-read externally modified settings on reactivation without wiping an active search.
     func windowDidBecomeKey(_ notification: Notification) {
         do { try refreshIfNeeded() } catch {
-            workspace.directory.rename("无法读取设置")
-            WorkspaceStyle.help(workspace.directory, error.localizedDescription)
+            workspace.warning.isHidden = false
+            workspace.needsLayout = true
         }
     }
 
@@ -157,7 +184,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             onSettingsSaved?()
         } else if try book.list() != devices {
             try reloadSettings()
-        } else if mounted?.directory.title == "无法读取设置" {
+        } else if mounted?.warning.isHidden == false {
             refreshWorkspace()
         }
     }
@@ -186,39 +213,52 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private func refreshWorkspace() {
         let ui = workspace
         let mode = intent
-        let address = configuration.server?.idServer
+        let hasServer = configuration.server != nil
         let files = page == .transfer
         for button in ui.navigation { button.chosen = button.tag == page.rawValue }
-        ui.heading.stringValue = page.title
-        ui.directory.rename(configuration.server.map { $0.registrationBadge + " · " + $0.idServer } ?? "未配置服务器")
-        ui.directory.symbol = address == nil ? "server.rack" : "network"
-        ui.directory.toolTip = configuration.server.map { "当前 ID 服务器　" + $0.idServer + "\n" + $0.checkSummary + "\n点击查看配置" } ?? "按设备 ID 连接时才需要配置服务器。按地址连接和画面预览无需设置。"
-        ui.directory.setAccessibilityHelp(ui.directory.toolTip)
+        window?.title = page.title
+        window?.setAccessibilityTitle(Identity.name + " · " + page.title)
+        ui.warning.isHidden = true
+        ui.incoming.isHidden = !files
+        ui.showIncoming(access)
+        ui.fileSteps.forEach { $0.isHidden = !files }
+        ui.transferHint.isHidden = !files
+        ui.transferLabel.isHidden = !files
         ui.showBook = page == .devices
         ui.hero.isHidden = ui.showBook
         ui.hero.files = files
-        ui.access.isHidden = ui.showBook
+        ui.access.isHidden = page != .desktop && !access.enabled
         ui.offlineHint.isHidden = !ui.showBook
-        ui.offlineHint.stringValue = address == nil ? "离线收藏保存在此 Mac，可在配置服务器后手动导入。" : "当前服务器的收藏仅保存在这台 Mac 上。"
+        ui.offlineHint.stringValue = !hasServer ? "离线收藏保存在此 Mac，可在配置服务器后手动导入。" : "当前服务器的收藏仅保存在这台 Mac 上。"
         ui.localImport.isHidden =
-            !ui.showBook || address == nil || (try? book.localCandidates(from: store).isEmpty) != false
-        ui.access.show(access, device: configuration.deviceName, hasServer: address != nil)
+            !ui.showBook || !hasServer || (try? book.localCandidates(from: store).isEmpty) != false
+        ui.access.show(access, device: configuration.deviceName, hasServer: hasServer)
         ui.ready = mode == .desktop || mode == .files
         ui.deviceID.isHidden = !ui.ready
         ui.secondary.isHidden = ui.ready || ui.showBook
         ui.fastPreview.isHidden = mode != .setup || files
-        ui.hint.isHidden = !ui.fastPreview.isHidden
+        ui.direct.isHidden = mode != .desktop
+        ui.permissions.isHidden = mode != .desktop
+        let preset: String = switch configuration.access.preset {
+        case .viewOnly: "仅查看"
+        case .office: "日常办公"
+        case .full: "完整控制"
+        case nil: "自定义"
+        }
+        ui.permissions.rename("权限 · " + preset)
+        ui.hint.isHidden = !ui.fastPreview.isHidden || !ui.permissions.isHidden
+        ui.detail.isHidden = ui.ready
         ui.primary.symbol = ""
         ui.secondary.symbol = "square.and.arrow.down"
-        ui.title.stringValue = files ? "收发文件" : "连接另一台 Mac"
+        ui.title.stringValue = files ? "准备传输" : "连接另一台 Mac"
         switch mode {
         case .setup:
-            if !files { ui.title.stringValue = "连接另一台 Mac" }
-            ui.detail.stringValue = files ? "两台 Mac 需要使用同一份服务器配置。" : "用 IP 或域名直连。想用设备 ID 连接，请先设置服务器。"
+            ui.primary.symbol = files ? "server.rack" : "link"
+            ui.detail.stringValue = files ? "两台 Mac 需要同一份服务器配置。" : "在同一网络下可按地址直连。使用设备 ID 时，需先设置服务器。"
             ui.primary.rename(files ? "设置服务器" : "按地址连接")
             ui.secondary.rename(files ? "导入配置" : "设置服务器")
             if !files { ui.secondary.symbol = "server.rack" }
-            ui.hint.stringValue = "可将配置文件直接拖到此窗口"
+            ui.hint.stringValue = "可拖入配置文件"
         case .network:
             ui.detail.stringValue = "当前代理设置无法用于远程连接。"
             ui.primary.rename("调整网络")
@@ -232,16 +272,19 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             ui.secondary.symbol = "display"
             ui.hint.stringValue = "仅传输手动选择的文件"
         case .desktop, .files:
-            ui.detail.stringValue = files ? "输入设备 ID，单独请求一次文件传输。" : "输入对方的设备 ID，连接前选择访问方式。"
+            ui.deviceID.placeholderString = files ? "输入收发设备的 ID" : "输入对方的设备 ID"
             ui.primary.rename(files ? "请求传输" : "连接")
-            ui.primary.symbol = "arrow.right"
+            ui.primary.symbol = files ? "arrow.up.arrow.down" : "arrow.right"
             let path: String
             switch configuration.connection.strategy {
             case .preferDirect: path = "优先 P2P 直连"
             case .forceRelay: path = "仅中转"
             case .directOnly: path = "仅直连"
             }
-            ui.hint.stringValue = path + (files ? "  ·  不共享画面" : "  ·  默认仅查看")
+            ui.title.stringValue = files ? "请求单文件传输" : "快速连接"
+            ui.hint.stringValue = "选择左侧设备，或直接输入对方的 ID。"
+            ui.deviceID.toolTip = path + "。按回车选择验证方式，不会自动收藏。"
+            ui.deviceID.setAccessibilityHelp(ui.deviceID.toolTip)
         case .devices: break
         }
         let instructions: (String, String)
@@ -262,7 +305,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
         WorkspaceStyle.help(ui.primary, instructions.0)
         WorkspaceStyle.help(ui.secondary, instructions.1)
-        ui.section.stringValue = ui.showBook ? "全部收藏" : "我的设备"
+        ui.section.stringValue = ui.showBook ? "全部收藏" : files ? "收发设备" : "收藏设备"
         ui.needsLayout = true
         ui.needsDisplay = true
     }
@@ -287,11 +330,13 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         if !canDialByID {
             title = "设置"
         } else if page == .transfer {
-            title = configuration.access.files ? "传文件" : "授权"
+            title = configuration.access.files ? "收发" : "授权"
         } else {
             title = "连接"
         }
-        cell.populate(item, recent: quick.recent.contains(item), action: title)
+        cell.isRecipient = page == .transfer
+        populate(cell, item, action: title)
+        loadPairRecord(for: item)
         cell.open.target = self
         cell.open.action = #selector(openCell(_:))
         cell.more.target = self
@@ -299,13 +344,62 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         return cell
     }
 
+    private func populate(_ cell: DeviceCell, _ item: Device, action: String) {
+        let pair: PairStatus = verified.contains(item.id) ? .verified : pairing[item.id] ?? .unknown
+        cell.populate(item, presence: presence[item.id] ?? .unknown, pair: pair,
+                      last: quick.lastConnections[item.id], action: action)
+    }
+
+    private func refreshRow(_ id: String) {
+        guard let mounted, let index = visibleDevices.firstIndex(where: { $0.id == id }),
+              let cell = mounted.table.view(atColumn: 0, row: index, makeIfNecessary: false) as? DeviceCell,
+              cell.device == visibleDevices[index] else { return }
+        populate(cell, visibleDevices[index], action: cell.open.title)
+    }
+
+    // Only look up metadata for visible bookmarks. The app supplies the
+    // non-interactive lookup. Test windows never need a real keychain.
+    private func loadPairRecord(for device: Device) {
+        let id = device.id
+        guard let pairLookup, configuration.server != nil, pairing[id] == nil, pairTasks[id] == nil else { return }
+        let snapshot = configuration
+        pairTasks[id] = Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                try? pairLookup(snapshot, id)
+            }.value
+            guard !Task.isCancelled, let self, snapshot.server == self.configuration.server else { return }
+            self.pairTasks[id] = nil
+            guard self.devices.contains(where: { $0.id == id }) else { return }
+            self.pairing[id] = result.map { $0 ? PairStatus.local : PairStatus.none } ?? .unknown
+            self.refreshRow(id)
+        }
+    }
+
+    func updatePresence(_ status: DevicePresence, device: Device, server: ServerProfile, trusted: Bool) {
+        guard configuration.server == server, devices.contains(where: { $0.id == device.id }) else { return }
+        presence[device.id] = status
+        if trusted && status == .online { verified.insert(device.id) }
+        else { verified.remove(device.id) }
+        refreshRow(device.id)
+    }
+
     private var selected: Device? {
         visibleDevices.indices.contains(table.selectedRow) ? visibleDevices[table.selectedRow] : nil
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        guard let mounted, obj.object as? NSSearchField === mounted.search else { return }
-        applySearch()
+        guard let mounted else { return }
+        if obj.object as? NSSearchField === mounted.search { applySearch() }
+        else if obj.object as? NSTextField === mounted.deviceID, page == .transfer {
+            fileRecipient = nil
+            table.deselectAll(nil)
+        }
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard page == .transfer, mounted?.ready == true, let selected else { return }
+        fileRecipient = selected
+        deviceID.stringValue = Device.prettyID(selected.id)
     }
 
     @objc func resetSearch() {
@@ -319,6 +413,10 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         ui.deviceMenu?.dismiss()
         let prior = selected
         visibleDevices = devices.filter { $0.matches(search.stringValue) }
+        if let fileRecipient, !visibleDevices.contains(fileRecipient) || !ui.ready {
+            self.fileRecipient = nil
+            deviceID.stringValue = ""
+        }
         table.deselectAll(nil)
         table.reloadData()
         if let prior, let index = visibleDevices.firstIndex(of: prior) {
@@ -326,14 +424,19 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         }
         let empty = visibleDevices.isEmpty
         ui.scroll.isHidden = empty
+        ui.header.isHidden = empty || page == .transfer
         ui.emptyIcon.isHidden = !empty
         ui.emptyTitle.isHidden = !empty
         ui.emptyHint.isHidden = !empty || !devices.isEmpty
         ui.clearSearch.isHidden = !empty || devices.isEmpty
         ui.emptyTitle.stringValue = devices.isEmpty ? "还没有收藏设备" : "没有找到匹配的设备"
-        ui.emptyHint.stringValue = configuration.server == nil
-            ? "点「添加设备」保存名称和 ID，配置服务器后就能从这里连接。"
-            : "点「添加设备」保存名称和 ID，下次就能从这里连接。"
+        if page == .transfer {
+            ui.emptyHint.stringValue = "点「添加设备」保存对方 ID。"
+        } else {
+            ui.emptyHint.stringValue = configuration.server == nil
+                ? "可先添加名称和 ID。配置服务器后，在「我的设备」导入离线收藏。"
+                : "添加名称和设备 ID，下次可以在这里连接或配对。"
+        }
         ui.emptyIcon.image = WorkspaceStyle.icon(
             devices.isEmpty ? "star" : "magnifyingglass", .secondaryLabelColor, size: 28)
         ui.meter.stringValue = devices.isEmpty ? "" : "\(visibleDevices.count) 台"
@@ -344,6 +447,10 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     private func reloadList() {
         quick.update(server: configuration.server, bookmarks: devices)
+        let saved = Set(devices.map(\.id))
+        pairing = pairing.filter { saved.contains($0.key) }
+        presence = presence.filter { saved.contains($0.key) }
+        verified.formIntersection(saved)
         guard mounted != nil else {
             visibleDevices = devices
             return
@@ -500,7 +607,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             let prompt = NSAlert()
             prompt.messageText = "将 \(list.count) 台离线收藏复制到当前服务器？"
             prompt.informativeText =
-                "请确认这些 ID 属于 \(destination.idServer)。同名 ID 不会被覆盖，原收藏会保留。\n\n"
+                "请在设置中确认这些 ID 所属的服务器（配置核对码 \(destination.comparisonCode)）。同名 ID 不会被覆盖，原收藏会保留。\n\n"
                 + list.prefix(5).map { $0.alias + "   " + $0.id }.joined(separator: "\n")
             WorkspaceStyle.help(prompt.addButton(withTitle: "复制收藏"), "将选中的离线收藏复制到当前服务器的列表，保留原收藏。")
             WorkspaceStyle.help(prompt.addButton(withTitle: "取消"), "返回上一步，放弃本次操作。")
@@ -513,9 +620,16 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private func reloadSettings() throws {
         let value = try store.load()
         if value.server != configuration.server {
+            fileRecipient = nil
+            mounted?.table.deselectAll(nil)
             mounted?.deviceID.stringValue = ""
             mounted?.search.stringValue = ""
             access = LocalAccess()
+            pairTasks.values.forEach { $0.cancel() }
+            pairTasks.removeAll()
+            presence.removeAll()
+            pairing.removeAll()
+            verified.removeAll()
         }
         if value.server != configuration.server || value.connection != configuration.connection
             || value.access != configuration.access
@@ -619,9 +733,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         else { return }
         quick.update(server: server, bookmarks: latest)
         quick.connected(device, server: server, desktop: desktop)
-        if let index = visibleDevices.firstIndex(of: device) {
-            mounted?.table.reloadData(forRowIndexes: IndexSet(integer: index), columnIndexes: IndexSet(integer: 0))
-        }
+        refreshRow(device.id)
     }
 
     @objc func newDevice() { edit(nil) }
@@ -728,6 +840,14 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         NSPasteboard.general.setString(selected.id, forType: .string)
     }
 
+    // A failed request may still be visible after a different row was
+    // selected. Do not let reloading the list replace the ID under review.
+    func prepareIDReview(_ device: Device) {
+        table.deselectAll(nil)
+        fileRecipient = nil
+        deviceID.stringValue = Device.prettyID(device.id)
+    }
+
     func focusID() {
         do { try reloadSettings() } catch {
             presentError(error)
@@ -767,6 +887,9 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         guard let server = configuration.server else { return }
         do {
             let target = try resolveTarget(deviceID.stringValue)
+            if files, let fileRecipient, fileRecipient.id == target.device.id {
+                guard target.saved, target.device == fileRecipient else { throw DeviceIssue.stale }
+            }
             if files {
                 confirmFiles(device: target.device, server: server, saved: target.saved)
             } else {
@@ -811,7 +934,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             let confirm = NSAlert()
             confirm.messageText = "向“\(device.alias)”请求文件传输？"
             confirm.informativeText =
-                "设备 ID：\(device.id)\n服务器：\(server.idServer)\n\n对方需开启「单文件传输」，并在本机选择发送或接收。每次只允许一个文件，不共享目录。"
+                "设备 ID：\(device.id)\n配置核对码：\(server.comparisonCode)\n\n对方需开启「单文件传输」，并在本机选择发送或接收。每次只允许一个文件，不共享目录。"
             let choice = try FileAccessChoice(to: confirm, device: device, saved: saved, settings: snapshot)
             let send = confirm.addButton(withTitle: "请求传输")
             WorkspaceStyle.help(send, "请求收发一个文件，对方同意后再选择文件和保存位置。")
@@ -859,7 +982,12 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             transfer?.close()
             let panel = TransferWindowController(alias: device.alias)
             panel.onConnectionAction = recovery(for: device, server: server, saved: saved, files: true)
-            if saved { panel.onAvailable = { [weak self] in self?.recordApproved(device, server: server, desktop: false) } }
+            if saved {
+                panel.onAvailable = { [weak self] in self?.recordApproved(device, server: server, desktop: false) }
+                panel.onPresence = { [weak self, trusted = request.trusted] status in
+                    self?.updatePresence(status, device: device, server: server, trusted: trusted)
+                }
+            }
             try panel.start(request, store: saved ? store : nil, settings: snapshot)
             panel.onClose = { [weak self, weak panel] in
                 if self?.transfer === panel { self?.transfer = nil }
@@ -892,11 +1020,18 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             if forget.runModal() == .alertSecondButtonReturn {
                 try verifyTarget(device: device, server: server, saved: true)
                 try pair.forget()
+                pairTasks.removeValue(forKey: device.id)?.cancel()
+                pairing[device.id] = PairStatus.none
+                verified.remove(device.id)
+                refreshRow(device.id)
             }
             return
         }
         guard answer == .alertFirstButtonReturn else { return }
         let code = try pair.issue()
+        pairTasks.removeValue(forKey: device.id)?.cancel()
+        pairing[device.id] = .local
+        refreshRow(device.id)
         let key = try ViewerPair.parse(code, for: device.id)
         let info = NSAlert()
         info.messageText = "核对公钥指纹"
@@ -978,7 +1113,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             let mode = snapshot.access.input
                 ? "回车仅查看，⌘回车请求控制。对方允许后，在画面上方点「启用键鼠」。"
                 : "当前仅查看画面。如需控制，可先在设置的「访问权限」中开启键盘与鼠标。"
-            confirm.informativeText = "设备 ID：\(device.id)\n服务器：\(server.idServer)\n\n" + mode
+            confirm.informativeText = "设备 ID：\(device.id)\n配置核对码：\(server.comparisonCode)\n\n" + mode
             if !saved { confirm.informativeText += "\n此次连接不会收藏或自动重连。" }
             if pairingLocked { confirm.informativeText += "\n本机配对密钥不可用。请解锁钥匙串后重试，或手动选择其他验证方式。" }
             Self.addDesktopActions(to: confirm, allowControl: snapshot.access.input)
@@ -1030,7 +1165,12 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             panel.onClose = { [weak self, weak panel] in
                 if self?.viewer === panel { self?.viewer = nil }
             }
-            if saved { panel.onAvailable = { [weak self] in self?.recordApproved(device, server: server, desktop: true) } }
+            if saved {
+                panel.onAvailable = { [weak self] in self?.recordApproved(device, server: server, desktop: true) }
+                panel.onPresence = { [weak self, trusted = request.trusted] status in
+                    self?.updatePresence(status, device: device, server: server, trusted: trusted)
+                }
+            }
             panel.onDesktopAction = { [weak self, weak panel] action in
                 guard let self, let panel, self.viewer === panel, panel.targetID == device.id else { return }
                 do {
@@ -1099,7 +1239,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                     self.select(files ? .transfer : .desktop)
                     if action == .editID {
                         try self.verifyTarget(device: device, server: server, saved: saved)
-                        self.deviceID.stringValue = Device.prettyID(device.id)
+                        self.prepareIDReview(device)
                         self.focusID()
                     }
                 case .review:
@@ -1157,6 +1297,9 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     func updateHost(_ value: LocalAccess) {
         guard value != access else { return }
         access = value
+        mounted?.showIncoming(value)
+        mounted?.access.isHidden = page != .desktop && !value.enabled
+        mounted?.needsLayout = true
         mounted?.access.show(value, device: configuration.deviceName, hasServer: configuration.server != nil)
     }
 
@@ -1307,6 +1450,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     }
     func windowWillClose(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow, closed === window else { return }
+        fileRecipient = nil
         deviceID.stringValue = ""
         search.stringValue = ""
         table.deselectAll(nil)
@@ -1320,9 +1464,17 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             guard let self, self.mounted != nil, self.window === closed,
                 !closed.isVisible, !closed.isMiniaturized else { return }
             closed.delegate = nil
+            self.pairTasks.values.forEach { $0.cancel() }
+            self.pairTasks.removeAll()
+            self.pairing.removeAll()
             self.mounted?.table.dataSource = nil
             self.mounted?.table.delegate = nil
             self.mounted?.search.delegate = nil
+            self.mounted?.deviceID.delegate = nil
+            // NSWindowController would otherwise transplant the old split
+            // controller into our next window and retain its table and toolbar.
+            self.contentViewController = nil
+            closed.toolbar = nil
             self.mounted = nil
             self.window = nil
         }

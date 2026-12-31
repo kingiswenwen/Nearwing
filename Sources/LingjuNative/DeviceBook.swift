@@ -116,6 +116,9 @@ struct QuickAccess {
     private var server: ServerProfile?
     private var devices: [Device] = []
     private(set) var recent: [Device] = []
+    // The menu is capped at five. Rows retain one time per saved ID until
+    // that bookmark is removed, the profile changes or the app quits.
+    private(set) var lastConnections: [String: Date] = [:]
     private(set) var lastDesktop: Device?
     var shortcuts: [Device] {
         guard server != nil else { return [] }
@@ -123,15 +126,23 @@ struct QuickAccess {
     }
 
     mutating func update(server: ServerProfile?, bookmarks: [Device]) {
-        if self.server != server { recent.removeAll(); lastDesktop = nil }
+        if self.server != server {
+            recent.removeAll()
+            lastConnections.removeAll()
+            lastDesktop = nil
+        } else if !lastConnections.isEmpty {
+            let ids = Set(bookmarks.map(\.id))
+            lastConnections = lastConnections.filter { ids.contains($0.key) }
+        }
         self.server = server
         devices = bookmarks
         recent.removeAll { !devices.contains($0) }
         if let lastDesktop, !devices.contains(lastDesktop) { self.lastDesktop = nil }
     }
 
-    mutating func connected(_ device: Device, server: ServerProfile, desktop: Bool = true) {
+    mutating func connected(_ device: Device, server: ServerProfile, desktop: Bool = true, at date: Date = Date()) {
         guard self.server == server, devices.contains(device) else { return }
+        lastConnections[device.id] = date
         if desktop { lastDesktop = device }
         recent.removeAll { $0 == device }
         recent.insert(device, at: 0)

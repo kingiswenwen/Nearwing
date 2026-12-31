@@ -98,11 +98,18 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         labels: ["每次询问", "无人值守", "仅收发文件"], trackingMode: .selectOne, target: nil, action: nil)
     private let explanation = NSTextField(wrappingLabelWithString: "")
     private let modeAdvice = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
-    private let standbyAdvice = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
+    private let standbySummary = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
+    private let standbyToggle = NSButton(title: "启动与待机", target: nil, action: nil)
+    private let standby = HostForm()
     private let password = NSButton(title: "设置访问密码…", target: nil, action: nil)
     private let trust = NSButton(title: "可信设备…", target: nil, action: nil)
     private let display = NSPopUpButton()
     private let resolution = NSPopUpButton()
+    private let desktopScope = HostForm()
+    private let fileScope = HostForm()
+    private let preset = NSSegmentedControl(
+        labels: ["仅查看", "日常办公", "完整控制"], trackingMode: .selectOne, target: nil, action: nil)
+    private let scopeHint = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
     private let input = NSSwitch()
     private let exchangeText = NSSwitch()
     private let syncText = NSSwitch()
@@ -131,10 +138,11 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
     private var passwordDraft = false
     private let preflight = NSButton(title: "待机检查…", target: nil, action: nil)
     private let idTest = NSButton(title: "ID 测试图…", target: nil, action: nil)
-    private let confirmTest = NSButton(title: "开启临时 ID", target: nil, action: nil)
+    private let confirmTest = WorkspaceButton("开启临时 ID", kind: .primary)
     private var preparingTest = false
     private let inspect = NSButton(title: "离线自检", target: nil, action: nil)
-    private let action = NSButton(title: "开始被控…", target: nil, action: nil)
+    private let configure = WorkspaceButton("设置服务器…", symbol: "server.rack", kind: .primary)
+    private let action = WorkspaceButton("开始被控…", kind: .primary)
     var openHealth: (() -> Void)?
     var openPermissionGuide: (() -> Void)?
     private var enabling: Task<Void, Never>?
@@ -163,7 +171,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
     private func setup(_ window: NSWindow) {
-        let (top, form, bottom, _) = HostForm.install(in: window, header: 88, minimum: 490)
+        let (top, form, bottom, _) = HostForm.install(in: window, header: 88, minimum: 490, footer: 56)
         top.put(WorkspaceStyle.text("允许访问此 Mac", 22, .semibold), 24, 15, 424, 31)
         state.alignment = .right
         state.font = .systemFont(ofSize: 14, weight: .semibold)
@@ -201,10 +209,10 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         method.setAccessibilityLabel("访问方式")
         form.put(method, 38, 190, 380, 36)
         explanation.font = .systemFont(ofSize: 13)
-        form.put(explanation, 40, 233, 376, 53)
+        form.put(explanation, 40, 233, 376, 38)
         form.put(password, 36, 287, 184, 34)
         form.put(trust, 232, 287, 188, 34)
-        form.put(modeAdvice, 40, 290, 376, 32)
+        form.put(modeAdvice, 40, 273, 376, 24)
         trust.target = self
         trust.action = #selector(changeTrust)
 
@@ -242,32 +250,50 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         permissionHint.textColor = .secondaryLabelColor
         form.put(permissionHint, 40, 517, 376, 35)
 
-        // Right column: keep each choice next to its effect and a safe starting point.
-        form.section("共享内容", "rectangle.on.rectangle", 452, 4, 420)
-        form.put(WorkspaceStyle.card(), 452, 36, 428, 294)
-        form.note("显示器", 468, 44, 186)
-        form.note("分辨率", 671, 44, 187)
+        form.put(desktopScope, 452, 0, 428, 394)
+        form.put(fileScope, 452, 0, 428, 252)
+        // Only the draft switches change here. Identity, access mode, display,
+        // login and standby are never part of a sharing preset.
+        desktopScope.section("共享内容", "rectangle.on.rectangle", 0, 4, 420)
+        desktopScope.put(WorkspaceStyle.card(), 0, 36, 428, 358)
+        preset.segmentStyle = .rounded
+        preset.segmentDistribution = .fillEqually
+        preset.controlSize = .large
+        preset.target = self
+        preset.action = #selector(changeScope)
+        preset.setAccessibilityLabel("本机共享范围")
+        preset.setAccessibilityIdentifier("host-sharing-preset")
+        WorkspaceStyle.help(preset, "选择后可单独调整下方开关。确认开始被控后才会生效，系统权限需另行申请。")
+        for (index, tip) in ["只共享所选屏幕。", "允许键鼠、手动收发文字和逐次确认的单文件传输。",
+                             "额外允许自动同步文字和共享系统声音，可能泄露敏感信息。"].enumerated() {
+            preset.setToolTip(tip, forSegment: index)
+        }
+        desktopScope.put(preset, 12, 44, 404, 36)
+        desktopScope.put(scopeHint, 16, 84, 396, 20)
+        desktopScope.rule(16, 108, 396)
+        desktopScope.note("显示器", 16, 112, 186)
+        desktopScope.note("分辨率", 219, 112, 187)
         display.setAccessibilityLabel("共享的显示器")
         resolution.setAccessibilityLabel("共享分辨率上限")
         resolution.addItems(withTitles: HostResolution.allCases.map(\.title))
-        form.put(display, 464, 63, 198, 32)
-        form.put(resolution, 667, 63, 201, 32)
+        desktopScope.put(display, 12, 132, 198, 32)
+        desktopScope.put(resolution, 215, 132, 201, 32)
         display.target = self
         display.action = #selector(chooseDisplay)
         let sharing = [
-            (input, "允许键鼠控制", "建议先关，只看画面。需要对方操作时再开。"),
-            (exchangeText, "允许文本收发", "建议先关。开启键鼠后才能手动收发剪贴板文字。"),
-            (syncText, "双向自动同步", "建议关闭。开启后，新复制的文字可能覆盖双方剪贴板。"),
-            (exchangeFiles, "单文件传输", "按需开启。每次收发都要你确认，不会共享整个文件夹。"),
-            (shareSound, "系统声音", "建议先关。开启后对方可听到本机声音，不含麦克风。")
+            (input, "允许键鼠控制", "对方可在此 Mac 上点击、拖动和输入文字。"),
+            (exchangeText, "允许文本收发", "开启键鼠后，双方可手动发送和取回纯文本。"),
+            (syncText, "双向自动同步", "新复制的文字会覆盖另一端剪贴板，切换应用仍有效。"),
+            (exchangeFiles, "单文件传输", "每次收发都由你确认文件或保存位置。"),
+            (shareSound, "系统声音", "对方可听到这台 Mac 的声音，不含麦克风。")
         ]
         for (index, row) in sharing.enumerated() {
             let (item, name, hint) = row
-            let y = 99 + CGFloat(index) * 46
-            form.rule(468, y, 396)
-            form.put(WorkspaceStyle.text(name, 13, .medium), 468, y + 5, 334, 20)
-            form.note(hint, 468, y + 25, 343)
-            form.put(item, 817, y + 9, 47, 28)
+            let y = 166 + CGFloat(index) * 45
+            desktopScope.rule(16, y, 396)
+            desktopScope.put(WorkspaceStyle.text(name, 13, .medium), 16, y + 4, 334, 20)
+            desktopScope.note(hint, 16, y + 24, 343)
+            desktopScope.put(item, 365, y + 9, 47, 28)
             item.setAccessibilityLabel(name)
             item.target = self
             item.action = #selector(refresh)
@@ -276,21 +302,49 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         exchangeText.setAccessibilityIdentifier("host-allow-text")
         syncText.setAccessibilityIdentifier("host-sync-text")
 
-        form.section("启动与待机", "moon", 452, 347, 420)
-        form.put(WorkspaceStyle.card(), 452, 380, 428, 178)
-        form.put(WorkspaceStyle.text("登录时打开" + Identity.chinese, 13, .medium), 468, 390, 222, 21)
-        form.note("只负责打开应用，日常使用可不开。", 468, 412, 232)
-        form.put(startup, 708, 393, 160, 34)
-        form.rule(468, 439, 396)
+        // File-only mode never grants desktop permissions. Show the choices
+        // the local owner will have instead of an inactive desktop form.
+        fileScope.section("单文件传输", "folder", 0, 4, 428)
+        fileScope.put(WorkspaceStyle.card(), 0, 36, 428, 216)
+        let steps = [
+            ("person.crop.circle.badge.checkmark", "确认来访者", "收到请求后，请在 60 秒内选择发送、接收或拒绝。"),
+            ("arrow.up.doc", "从此 Mac 发送", "选择一个文件并确认，对方只能下载这个文件。"),
+            ("arrow.down.doc", "接收到此 Mac", "核对文件名和大小后再选保存位置，不覆盖同名文件。")
+        ]
+        for (index, step) in steps.enumerated() {
+            let y = 36 + CGFloat(index) * 72
+            if index > 0 { fileScope.rule(16, y, 396) }
+            let icon = NSImageView()
+            icon.image = WorkspaceStyle.icon(step.0, .controlAccentColor, size: 19)
+            icon.setAccessibilityElement(false)
+            fileScope.put(icon, 16, y + 21, 28, 30)
+            fileScope.put(WorkspaceStyle.text(step.1, 14, .medium), 58, y + 13, 352, 21)
+            fileScope.note(step.2, 58, y + 38, 352)
+        }
+
+        standbyToggle.target = self
+        standbyToggle.action = #selector(toggleStandby)
+        standbyToggle.font = .systemFont(ofSize: 15, weight: .semibold)
+        standbyToggle.alignment = .left
+        standbyToggle.isBordered = false
+        standbyToggle.imagePosition = .imageLeading
+        standbyToggle.setAccessibilityIdentifier("host-standby-settings")
+        form.put(standbyToggle, 452, 405, 138, 30)
+        standbySummary.alignment = .right
+        form.put(standbySummary, 595, 412, 282, 20)
+        form.put(standby, 452, 440, 428, 120)
+        standby.put(WorkspaceStyle.card(), 0, 0, 428, 120)
+        standby.put(WorkspaceStyle.text("登录时打开" + Identity.chinese, 13, .medium), 16, 10, 222, 21)
+        standby.put(startup, 256, 3, 160, 34)
+        standby.rule(16, 40, 396)
         resumeLabel.font = .systemFont(ofSize: 13, weight: .medium)
-        form.put(resumeLabel, 468, 450, 341, 21)
-        form.put(standbyAdvice, 468, 472, 341, 20)
-        form.put(resume, 817, 455, 47, 28)
-        form.put(reuseScreen, 817, 455, 47, 28)
-        form.rule(468, 498, 396)
-        form.put(WorkspaceStyle.text("待机时防止自动睡眠", 13, .medium), 468, 509, 341, 21)
-        form.note("建议先关。长时间等连接时再开，会增加耗电。", 468, 531, 341)
-        form.put(keepAwake, 817, 514, 47, 28)
+        standby.put(resumeLabel, 16, 50, 341, 21)
+        standby.put(resume, 365, 46, 47, 28)
+        standby.put(reuseScreen, 365, 46, 47, 28)
+        standby.rule(16, 80, 396)
+        standby.put(WorkspaceStyle.text("待机时防止自动睡眠", 13, .medium), 16, 90, 341, 21)
+        standby.put(keepAwake, 365, 86, 47, 28)
+        setStandbyExpanded(false)
         for (item, name) in [(resume, "打开应用时恢复待机"), (reuseScreen, "本次待机复用系统选屏"),
                              (keepAwake, "待机时防止自动睡眠")] {
             item.setAccessibilityLabel(name)
@@ -301,14 +355,14 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
 
         idTest.setAccessibilityIdentifier("prepare-id-test")
         confirmTest.setAccessibilityIdentifier("start-id-test")
-        bottom.put(inspect, 20, 15, 114, 34)
-        bottom.put(idTest, 142, 15, 120, 34)
-        bottom.put(preflight, 270, 15, 122, 34)
-        for button in [action, confirmTest] {
+        bottom.put(inspect, 20, 11, 114, 34)
+        bottom.put(idTest, 142, 11, 120, 34)
+        bottom.put(preflight, 270, 11, 122, 34)
+        for button in [action, confirmTest, configure] {
             button.controlSize = .large
             button.bezelStyle = .rounded
             button.bezelColor = .controlAccentColor
-            bottom.put(button, 714, 11, 166, 42)
+            bottom.put(button, 714, 7, 166, 42)
         }
         for (button, selector) in [
             (copyID, #selector(copyIdentity)), (serverButton, #selector(openSettings)),
@@ -317,12 +371,13 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             (resetButton, #selector(resetIdentity)), (inspect, #selector(selfCheck)),
             (preflight, #selector(standbyCheck)),
             (idTest, #selector(prepareIDTest)), (confirmTest, #selector(beginIDTest)),
-            (action, #selector(toggle))
+            (action, #selector(toggle)), (configure, #selector(openSettings))
         ] {
             button.target = self
             button.action = selector
         }
         WorkspaceStyle.help(copyID, "把本机设备 ID 复制到剪贴板。只发给你信任的人，复制不会开启共享。")
+        WorkspaceStyle.help(configure, "打开服务器设置。两台 Mac 需要使用同一份配置才能按 ID 连接。")
         WorkspaceStyle.help(serverButton, "打开服务器设置。双方要通过 ID 连接才需要配置，按地址直连可留空。")
         WorkspaceStyle.help(resetButton, "确认后删除当前服务器上的本机身份、访问密码和恢复授权，下次会换 ID。日常无需重置。")
         WorkspaceStyle.help(method, "推荐「每次询问」，每次来访由你同意。无人值守允许验证后直接连接。只传文件请选择「仅收发文件」。")
@@ -332,16 +387,78 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         }
         WorkspaceStyle.help(guide, "查清是哪个应用副本在运行，核对系统授权或临时选一块屏幕。不会自动开始共享。")
         WorkspaceStyle.help(resolution, "推荐「自动」，跟随画质选择。卡顿时可降到 720p，原始像素更清楚但需要更多带宽。")
-        WorkspaceStyle.help(input, "建议先关。关闭时对方只能看屏幕。开启后，还要有系统授权并允许本次控制，对方才能移动鼠标和打字。")
-        WorkspaceStyle.help(exchangeText, "建议先关。关闭时不传剪贴板。打开后需允许键鼠且双方开启文本。已配对设备可直接收发，其余每次需在本机验证。")
-        WorkspaceStyle.help(syncText, "建议关闭，文字只按需发送。双方开启后，即使切换应用，新复制的纯文本也会自动传给对方，可能包含密码。可在共享浮窗停止。")
-        WorkspaceStyle.help(exchangeFiles, "平时建议关。开启后由你逐次确认文件或保存位置，仅收发文件模式下必须开启。关闭后不能传文件。")
-        WorkspaceStyle.help(keepAwake, "建议先关，让 Mac 正常睡眠。开启后仅在被控待机时防止空闲睡眠，合盖或手动睡眠仍会断开。")
-        WorkspaceStyle.help(resume, "建议关闭，打开应用后手动开始。无人值守才考虑开启。下次启动时，授权仍有效就自动接听。停止被控会取消恢复。")
-        WorkspaceStyle.help(reuseScreen, "建议先关。关闭时这次选屏不能用于无人值守。开启后断开可再连接，停止、睡眠、退出或系统拒绝后失效。")
+        WorkspaceStyle.help(input, "需有系统授权并允许本次控制，对方才能移动鼠标和打字。关闭键鼠也会关闭文本收发。")
+        WorkspaceStyle.help(exchangeText, "需允许键鼠且双方开启文本。已配对设备可直接收发，其余每次需在本机验证。关闭后也会停止自动同步。")
+        WorkspaceStyle.help(syncText, "双方开启后，即使切换应用，新复制的纯文本也会自动传给对方，可能包含密码。可在共享浮窗停止。")
+        WorkspaceStyle.help(exchangeFiles, "每次都要在这台 Mac 上确认文件或保存位置，不会共享整个文件夹。仅收发文件模式下必须开启。")
+        WorkspaceStyle.help(keepAwake, "在被控待机时防止空闲睡眠，会增加耗电。合盖或手动睡眠仍会断开。")
+        WorkspaceStyle.help(resume, "下次启动时，授权仍有效就自动接听。停止被控会取消恢复。")
+        WorkspaceStyle.help(reuseScreen, "允许断开后再次连接。停止被控、睡眠、退出或系统拒绝后失效。")
         WorkspaceStyle.help(inspect, "不确定能否共享时，先用生成的测试图检查画面处理和模拟输入。不录屏、不联网。")
         WorkspaceStyle.help(preflight, "检查无人值守还缺什么，或查看本次运行记录。只检查本机，不会试连或申请权限。")
         WorkspaceStyle.help(confirmTest, "临时向已配置的服务器登记 3 分钟。只在你同意后发测试图，不共享桌面和键鼠。")
+    }
+
+    @objc private func toggleStandby() {
+        setStandbyExpanded(standby.isHidden)
+        if !standby.isHidden { standby.scrollToVisible(standby.bounds) }
+    }
+
+    private func setStandbyExpanded(_ expanded: Bool) {
+        standby.isHidden = !expanded
+        standbyToggle.image = WorkspaceStyle.icon(expanded ? "chevron.down" : "chevron.right",
+                                                  .secondaryLabelColor, size: 12, weight: .semibold)
+        standbyToggle.setAccessibilityValue(expanded ? "已展开" : "已折叠")
+        WorkspaceStyle.help(standbyToggle, (expanded ? "收起" : "展开") + "登录项、待机恢复和自动睡眠设置。")
+    }
+
+    @objc private func changeScope() {
+        guard preset.isEnabled, !host.enabled, !host.busy, enabling == nil, !awaitingIdentity, recordError == nil,
+              method.selectedSegment != 2, let choice = ClientSettings.Access.Preset(rawValue: preset.selectedSegment)
+        else { refresh(); return }
+        let draft = choice.access
+        input.state = draft.input ? .on : .off
+        exchangeText.state = draft.exchangesText ? .on : .off
+        syncText.state = draft.syncsText ? .on : .off
+        exchangeFiles.state = draft.files && exchangeFiles.isEnabled ? .on : .off
+        shareSound.state = draft.audio ? .on : .off
+        refresh()
+    }
+
+    private func showScope(_ options: HostOptions) {
+        // A temporary screen in "ask" mode precludes a separate file transfer.
+        // Never label those restricted options as the full office preset.
+        let choice = ClientSettings.Access.Preset.allCases.first { preset in
+            let access = preset.access
+            return options.input == access.input && options.allowsFiles == access.files
+                && options.allowsClipboard == access.exchangesText && options.allowsAutoClipboard == access.syncsText
+                && options.allowsAudio == access.audio
+        }
+        preset.selectedSegment = choice?.rawValue ?? -1
+        scopeHint.textColor = options.allowsAutoClipboard ? WorkspaceStyle.caution : .secondaryLabelColor
+        desktopScope.isHidden = !options.allowsDesktop
+        fileScope.isHidden = options.allowsDesktop
+        let anchor = options.allowsDesktop ? desktopScope.frame.maxY : fileScope.frame.maxY
+        standbyToggle.frame.origin.y = anchor + 11
+        standbySummary.frame.origin.y = anchor + 18
+        standby.frame.origin.y = anchor + 46
+        if !options.allowsDesktop { return }
+        if !exchangeFiles.isEnabled && method.selectedSegment == 0 && host.environment.recheck?.screen.chosen != nil {
+            if options.allowsAutoClipboard {
+                scopeHint.stringValue = options.allowsAudio
+                    ? "自定义 · 本次选屏不传文件。已选声音，自动同步会覆盖剪贴板。"
+                    : "自定义 · 本次选屏不传文件。自动同步会覆盖剪贴板。"
+            } else {
+                scopeHint.stringValue = choice == .viewOnly ? "本次选屏仅共享画面。" : "自定义 · 本次选屏不传文件，按下面的开关共享。"
+            }
+        } else {
+            switch choice {
+            case .viewOnly: scopeHint.stringValue = "只共享所选屏幕，对方无法操作此 Mac。"
+            case .office: scopeHint.stringValue = "允许键鼠、手动收发文字和逐次确认的单文件传输。"
+            case .full: scopeHint.stringValue = "允许键鼠、文件和系统声音。自动同步会覆盖剪贴板。"
+            case nil: scopeHint.stringValue = "自定义范围，按下面的开关共享。"
+            }
+        }
     }
 
     var currentOptions: HostOptions {
@@ -499,12 +616,14 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         idTest.title = preparingTest ? "取消测试" : "ID 测试图…"
         confirmTest.isHidden = !preparingTest
         confirmTest.isEnabled = preparingTest
-        action.isHidden = preparingTest
+        configure.isHidden = configured || enabled
+        action.isHidden = preparingTest || !configure.isHidden
         let editable = canRead && !awaitingIdentity && recordError == nil
         let systemSelection = method.selectedSegment == 1 ? host.environment.recheck?.screen.systemSelection : nil
         if offeredSelection != systemSelection {
             offeredSelection = systemSelection
             reuseScreen.state = host.temporaryStandby ? .on : .off
+            if systemSelection != nil { setStandbyExpanded(true) }
         }
         resume.isHidden = systemSelection != nil
         reuseScreen.isHidden = systemSelection == nil
@@ -529,7 +648,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         } else if host.testingID {
             detail.stringValue = host.detail
         } else if awaitingIdentity {
-            detail.stringValue = "点「读取身份」载入本机设置，可能需要解锁钥匙串。授权未生效时请看「权限与副本」。"
+            detail.stringValue = "点「读取身份」载入本机设置。可能需要解锁钥匙串。"
         } else if let recordError {
             detail.stringValue = recordError.localizedDescription
         } else if !configured {
@@ -567,10 +686,8 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         let id = host.deviceID ?? record?.id
         identity.stringValue = id ?? (awaitingIdentity || recordError != nil ? "尚未读取" : "启用后分配")
         copyID.isEnabled = id != nil
-        directory.stringValue = settings.server.map { $0.registrationBadge + " · " + $0.idServer } ?? "未配置"
-        directory.toolTip = settings.server.map { $0.idServer + "\n" + $0.checkSummary } ?? "未配置"
-        directory.setAccessibilityHelp(directory.toolTip)
-        directory.lineBreakMode = .byTruncatingMiddle
+        directory.stringValue = configured ? "已配置" : "未配置"
+        WorkspaceStyle.help(directory, "在「设置 → 服务器」中核对地址和公钥。")
         let paired = host.hasTrustedViewer || record?.activeTrustedViewer != nil
         let repair = host.needsPairingRepair || record?.needsPairingRepair == true
         explanation.stringValue =
@@ -578,7 +695,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             ? (paired
                 ? "已配对。对方可用可信设备或独立密码免批准连接。停止被控后可撤销信任。"
                 : "独立密码可免批准连接。首次启动后停止被控，点「读取身份」添加可信设备，即可免输密码。")
-            : "每次连接都要在这台 Mac 上确认。可以只让对方查看屏幕，也可以按本次授权允许控制。"
+            : "接到请求后，在这台 Mac 上核对来访者，再选择接受或拒绝。"
         if repair && auto {
             explanation.stringValue = "旧版配对公钥已停用。请停止被控，点「重新配对」，核对控制端新版显示的公钥。"
         }
@@ -592,11 +709,13 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         trust.title = repair ? "重新配对…" : (paired ? "撤销设备信任…" : "添加可信设备…")
         trust.isEnabled = editable && savedSecret && !passwordDraft && recordError == nil
         modeAdvice.isHidden = auto
-        modeAdvice.stringValue = onlyFiles ? "只传文件时推荐这个模式，无需授予录屏和键鼠权限。"
-            : "推荐初次使用时选择「每次询问」，先只允许查看。"
-        standbyAdvice.stringValue = systemSelection == nil
-            ? "建议关闭。需要重开应用后自动接听时再开。"
-            : "建议先关。要让对方断开后能再次连接才需要开。"
+        modeAdvice.textColor = savedSecret ? WorkspaceStyle.caution : .secondaryLabelColor
+        if savedSecret {
+            modeAdvice.stringValue = "开启此模式会清除原无人值守密码和设备信任。"
+        } else {
+            modeAdvice.stringValue = onlyFiles ? "可随时取消收发。"
+                : (options.input ? "每次可单独决定是否允许键鼠控制。" : "如需对方操作，请在「共享内容」中开启键鼠。")
+        }
         WorkspaceStyle.help(trust, paired
             ? "确认后，这台设备不能再免密码连接，原访问密码仍有效。更改信任会取消恢复待机。"
             : "仅信任自己核对过的控制端，配对后可以免密码连接。首次设好密码并启动一次无人值守后，先停止被控再管理信任。")
@@ -613,7 +732,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         if !options.allowsClipboard { syncText.state = .off }
         exchangeFiles.isEnabled = editable && !onlyFiles
         shareSound.isEnabled = editable && !onlyFiles
-        WorkspaceStyle.help(shareSound, "建议先关，关闭时不传声音。开启后不含麦克风。" + (auto
+        WorkspaceStyle.help(shareSound, "只共享系统声音，不含麦克风。" + (auto
             ? "无人值守时，验证通过且对方请求声音后将共享系统声音，无需再次确认。"
             : "双方为本次连接单独确认后才会共享系统声音。"))
         if onlyFiles { shareSound.state = .off }
@@ -626,6 +745,8 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             input.state = .off
             exchangeFiles.state = .on
         }
+        preset.isEnabled = editable && !onlyFiles
+        showScope(options)
         if screenOK { requestedScreen = false }
         if keysOK { requestedInput = false }
         recording.title = screenOK ? "已允许" : (manualScreen ? "可尝试一次" : (requestedScreen ? "验证录屏…" : "请求录屏权限…"))
@@ -665,19 +786,25 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             recording.isEnabled = false
             accessibility.isEnabled = false
         }
+        let loginSummary: String
         switch login.state {
-        case .disabled: startup.title = "添加登录项…"
-        case .enabled: startup.title = "已开启 · 关闭…"
-        case .approval: startup.title = "前往批准…"
-        case .unavailable: startup.title = "系统设置…"
+        case .disabled: startup.title = "添加登录项…"; loginSummary = "手动启动"
+        case .enabled: startup.title = "已开启 · 关闭…"; loginSummary = "登录时打开"
+        case .approval: startup.title = "前往批准…"; loginSummary = "登录项待批准"
+        case .unavailable: startup.title = "系统设置…"; loginSummary = "登录项待核对"
         }
-        WorkspaceStyle.help(startup, "建议先关，登录后手动打开。开启后登录 macOS 会自动打开应用。要自动接听还需单独开启恢复待机。")
+        let standbyMode = systemSelection == nil ? (options.resume ? "恢复待机" : "手动待机")
+            : (reuseScreen.state == .on ? "复用选屏" : "不复用选屏")
+        standbySummary.stringValue = [loginSummary, standbyMode, options.keepAwake ? "保持唤醒" : "允许睡眠"]
+            .joined(separator: " · ")
+        WorkspaceStyle.help(startup, "登录 macOS 后自动打开应用。要自动接听还需单独开启恢复待机。")
         startup.isEnabled = host.session == nil && !host.busy
         resetButton.isEnabled = configured && editable && id != nil
         inspect.isEnabled = !host.busy && host.session == nil && host.file == nil
-        action.title = enabled ? "停止被控" : (awaitingIdentity || recordError != nil ? "读取身份…" : "开始被控…")
-        if onlyFiles && recordError == nil && !awaitingIdentity { action.title = enabled ? "停止收发" : "开始收发…" }
-        if host.testingID { action.title = "停止测试" }
+        if host.testingID { action.rename("停止测试") }
+        else if enabled { action.rename(onlyFiles ? "停止收发" : "停止被控") }
+        else if awaitingIdentity || recordError != nil { action.rename("读取身份…") }
+        else { action.rename(onlyFiles ? "开始收发…" : "开始被控…") }
         WorkspaceStyle.help(idTest, preparingTest ? "取消准备，不向服务器登记临时 ID。"
             : "仅在需要验证连接时使用。下一步确认后才登记临时 ID，只发测试图，不录屏。")
         let actionHelp: String
@@ -690,7 +817,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         } else if onlyFiles {
             actionHelp = "确认后允许请求单文件传输，仍需你在本机选择文件或保存位置。"
         } else {
-            actionHelp = "核对访问方式和共享内容，确认后这台 Mac 才会接听。平时建议保持关闭。"
+            actionHelp = "核对访问方式和共享内容，确认后这台 Mac 才会接听。"
         }
         WorkspaceStyle.help(action, actionHelp)
         action.hasDestructiveAction = enabled
@@ -1005,7 +1132,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
                 ? (candidate.activeTrustedViewer == nil ? "密码正确即可连接，无需现场确认。" : "独立密码或已信任的设备可免批准连接。")
                 : "每次来访都要在本机确认。"
             let next = options.resume ? "下次打开应用时将恢复待机。" : "退出应用后需要重新开启。"
-            let address = settings.server?.idServer ?? ""
+            let code = settings.server?.comparisonCode ?? "—"
             let screen = options.allowsDesktop ? screenSummary : "不共享"
             var office = ""
             if options.allowsDesktop {
@@ -1031,7 +1158,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
                 wholeScreen += temporary == nil ? "本次断开后自动停止被控。\n"
                     : "对方断开后仍可免批准重连。本次待机尝试复用系统选屏，停止、休眠、退出或系统拒绝时结束。\n"
             }
-            let note = wholeScreen + "服务器：\(address)\n共享屏幕：\(screen)\n\(role)。\(auth)\(office)\n\n\(next)关闭主窗口后可在菜单栏立即停止被控。"
+            let note = wholeScreen + "配置核对码：\(code)\n共享屏幕：\(screen)\n\(role)。\(auth)\(office)\n\n\(next)关闭主窗口后可在菜单栏立即停止被控。"
             let reset = record?.verifier != nil && options.mode != .unattended ? "\n切换模式将清除原无人值守密码和设备信任。" : ""
             guard let window, window.isVisible, window.attachedSheet == nil else { return }
             let settings = settings

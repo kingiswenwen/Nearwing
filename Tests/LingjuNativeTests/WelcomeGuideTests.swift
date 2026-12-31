@@ -10,34 +10,26 @@ struct WelcomeGuideTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         #expect(WelcomeGuide.shouldPresent(in: defaults))
-        for exit in ["跳过", "关闭", "Esc", "完成"] {
+        for exit in ["跳过", "关闭", "Esc"] {
             let guide = WelcomeGuide()
             let root = try #require(guide.window?.contentView)
             let topics = try #require(root.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-            let buttons = root.subviews.compactMap { $0 as? NSButton }
-            let back = try #require(buttons.first { $0.title == "上一步" })
-            let forward = try #require(buttons.first { $0.title == "下一步" })
-            let skip = try #require(buttons.first { $0.title == "跳过" })
+            let skip = try #require(root.subviews.compactMap { $0 as? NSButton }.first { $0.title == "跳过" })
             var dismissals = 0
             guide.onClose = {
                 dismissals += 1
                 WelcomeGuide.markSeen(in: defaults)
             }
-            #expect(topics.selectedSegment == 0 && !back.isEnabled)
-            forward.performClick(nil)
-            #expect(topics.selectedSegment == 1 && back.isEnabled)
-            back.performClick(nil)
+            guide.onNavigate = { _ in Issue.record("Browsing and skipping should not navigate") }
             #expect(topics.selectedSegment == 0)
+            topics.selectedSegment = topics.segmentCount - 1
+            #expect(topics.sendAction(topics.action, to: topics.target))
             #expect(dismissals == 0)
             if exit == "跳过" { #expect(WelcomeGuide.shouldPresent(in: defaults)) }
             switch exit {
             case "跳过": skip.performClick(nil)
             case "关闭": guide.window?.close()
-            case "Esc": guide.cancelOperation(nil)
-            default:
-                for _ in 1..<topics.segmentCount { forward.performClick(nil) }
-                #expect(forward.title == "完成" && skip.isHidden && dismissals == 0)
-                forward.performClick(nil)
+            default: guide.cancelOperation(nil)
             }
             #expect(dismissals == 1 && !WelcomeGuide.shouldPresent(in: defaults))
             guide.close()
@@ -47,14 +39,48 @@ struct WelcomeGuideTests {
         }
     }
 
+    @Test func theThreeStepsAndOptionalShortcutsDismissBeforeOpeningOnlyTheirDestination() throws {
+        _ = NSApplication.shared
+        let expected: [[WelcomeGuide.Destination]] = [
+            [.server, .host, .connect], [.direct], [.permissions, .host, .connect],
+            [.host, .devices], [.permissions, .host, .files],
+        ]
+        for (topic, destinations) in expected.enumerated() {
+            for (row, destination) in destinations.enumerated() {
+                let guide = WelcomeGuide()
+                let root = try #require(guide.window?.contentView)
+                let topics = try #require(root.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+                #expect(topics.segmentCount == expected.count)
+                var closed = false
+                var opened: [WelcomeGuide.Destination] = []
+                guide.onClose = { closed = true }
+                guide.onNavigate = { target in
+                    #expect(closed)
+                    opened.append(target)
+                }
+                topics.selectedSegment = topic
+                #expect(topics.sendAction(topics.action, to: topics.target))
+                let actions = root.subviews.compactMap { $0 as? WorkspaceButton }
+                    .filter { !$0.isHidden && $0.title != "跳过" }.sorted { $0.tag < $1.tag }
+                #expect(actions.map(\.title) == destinations.map(\.title))
+                #expect(actions.filter { $0.kind == .primary }.count == 1)
+                #expect(!closed && opened.isEmpty)
+                let action = try #require(actions.first { $0.tag == row })
+                action.performClick(nil)
+                #expect(closed && opened == [destination])
+                #expect(guide.onNavigate == nil && guide.onClose == nil)
+            }
+        }
+    }
+
     @Test func allChaptersAreReadableWithHelpAndNoOverlappingControls() throws {
         _ = NSApplication.shared
         let guide = WelcomeGuide()
         defer { guide.close() }
         let window = try #require(guide.window)
         let root = try #require(window.contentView)
+        #expect(root.bounds.width <= 640 && root.bounds.height <= 440)
         let topics = try #require(root.subviews.compactMap { $0 as? NSSegmentedControl }.first)
-        #expect(topics.segmentCount == 6)
         for mode in [NSAppearance.Name.aqua, .darkAqua] {
             window.appearance = NSAppearance(named: mode)
             var headings = Set<String>()
@@ -65,6 +91,10 @@ struct WelcomeGuideTests {
                 #expect(topics.toolTip(forSegment: index)?.isEmpty == false)
                 root.layoutSubtreeIfNeeded()
                 let elements = root.subviews.compactMap { $0 as? NSControl }.filter { !$0.isHidden }
+                let stepLabels = elements.compactMap { ($0 as? NSTextField)?.accessibilityLabel() }
+                for step in 1...3 {
+                    #expect(stepLabels.filter { $0.hasPrefix("第\(step)步") }.count == 1)
+                }
                 for (offset, element) in elements.enumerated() {
                     #expect(!element.frame.isEmpty && root.bounds.contains(element.frame))
                     #expect(!elements.dropFirst(offset + 1).contains { element.frame.intersects($0.frame) })
@@ -80,9 +110,15 @@ struct WelcomeGuideTests {
                         #expect(element.toolTip?.isEmpty == false && element.accessibilityHelp() == element.toolTip)
                     }
                 }
+                if index == 0 {
+                    for term in ["两台 Mac", "公钥指纹", "共享屏幕的 Mac", "开始被控", "手边的 Mac", "仅查看", "也点「仅查看」"] {
+                        #expect(instructions.contains(term))
+                    }
+                }
             }
             #expect(headings.count == topics.segmentCount)
-            for term in ["被控设置", "添加设备", "配对公钥", "访问权限", "剪贴板", "系统声音", "单文件传输", "停止被控"] {
+            for term in ["被控设置", "添加设备", "配对公钥", "访问权限", "剪贴板", "系统声音", "单文件传输", "停止被控",
+                         "日常办公", "完整控制", "仅发测试图", "校验码"] {
                 #expect(instructions.contains(term))
             }
         }

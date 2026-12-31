@@ -12,7 +12,7 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
     private let detail = NSTextField(wrappingLabelWithString: "")
     private let icon = NSImageView()
     private let bar = NSProgressIndicator()
-    private let cancel = NSButton(title: "拒绝", target: nil, action: nil)
+    private let cancel = WorkspaceButton("拒绝", kind: .danger)
     private let send = NSButton(title: "选择文件发送…", target: nil, action: nil)
     private let receive = NSButton(title: "同意接收…", target: nil, action: nil)
     private var picker: NSOpenPanel?
@@ -113,7 +113,7 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
                 ? "拒绝本次文件请求，不发送也不接收文件。"
                 : "结束这次文件传输。要重试，需要重新发起请求。")
         }
-        cancel.title = state.stage == .requested ? "拒绝" : "取消传输"
+        cancel.rename(state.stage == .requested ? "拒绝" : "取消传输")
         cancel.isEnabled = state.stage != .completed
         bar.isHidden = state.stage != .transferring && state.stage != .completed
         switch state.stage {

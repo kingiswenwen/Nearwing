@@ -45,11 +45,12 @@ struct LocalAccess: Equatable {
     var detail = "允许其他设备访问这台 Mac"
     var warning: String?
     var direct = false
+    var hasIncomingFile = false
     var shareableID: String? { enabled && !direct && (listening || connected) ? id : nil }
 }
 
 @MainActor enum WorkspaceStyle {
-    // The same geometry is used by the flipped workspace and the settings sidebar.
+    // Both sidebars use the same base width and navigation height.
     static let rail: CGFloat = 196
     static let margin: CGFloat = 28
     static let navigationHeight: CGFloat = 34
@@ -125,9 +126,6 @@ struct LocalAccess: Equatable {
             srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
             blue: CGFloat(hex & 255) / 255, alpha: alpha)
     }
-    static func tint(_ light: Int, _ dark: Int) -> NSColor {
-        NSAppearance.currentDrawing().bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? ink(dark) : ink(light)
-    }
     static func adaptive(_ light: Int, _ dark: Int) -> NSColor {
         let day = ink(light), night = ink(dark)
         return NSColor(name: nil) { mode in
@@ -168,7 +166,7 @@ struct LocalAccess: Equatable {
 /// Let AppKit size the glyphs, handle focus, press feedback and tint buttons.
 /// Sidebar rows have a separate selection background and trailing shortcut.
 @MainActor class WorkspaceButton: NSButton {
-    enum Style { case navigation, primary, secondary, plain, link, quiet, danger, server }
+    enum Style { case navigation, primary, secondary, plain, link, quiet, danger }
     let kind: Style
     var symbol: String { didSet { updateSymbol() } }
     var chosen = false {
@@ -207,9 +205,6 @@ struct LocalAccess: Equatable {
                 bezelColor = .controlAccentColor
                 if #available(macOS 26, *) { tintProminence = .primary }
             }
-        case .server:
-            if #available(macOS 26, *) { borderShape = .capsule }
-            lineBreakMode = .byTruncatingMiddle
         case .plain: break
         case .danger:
             bezelColor = WorkspaceStyle.danger
@@ -249,7 +244,31 @@ struct LocalAccess: Equatable {
     override func mouseEntered(with event: NSEvent) { hovered = true }
     override func mouseExited(with event: NSEvent) { hovered = false }
 
+    // Inactive windows otherwise render the principal action just like a
+    // secondary push button. Keep NSButton's target, keyboard and focus handling.
+    private func drawPrimary() {
+        let color = bezelColor ?? .controlAccentColor
+        let fill = isHighlighted ? color.blended(withFraction: 0.18, of: .black) ?? color : color
+        let rect = bounds.insetBy(dx: 1, dy: 1)
+        WorkspaceStyle.box(rect, rect.height / 2, fill)
+        let rgb = fill.usingColorSpace(.sRGB)
+        let light = rgb.map { $0.redComponent * 0.299 + $0.greenComponent * 0.587 + $0.blueComponent * 0.114 } ?? 0
+        let ink: NSColor = light > 0.61 ? .black : .white
+        let label = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: pointSize, weight: .semibold), .foregroundColor: ink,
+        ])
+        let icon = WorkspaceStyle.icon(symbol, ink, size: pointSize - 1, weight: .semibold)
+        let offset = icon.map { $0.size.width + 6 } ?? 0
+        let start = (bounds.midX - (label.size().width + offset) / 2).rounded()
+        if let icon {
+            icon.draw(in: NSRect(origin: NSPoint(x: start, y: (bounds.midY - icon.size.height / 2).rounded()), size: icon.size),
+                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        label.draw(at: .init(x: start + offset, y: (bounds.midY - label.size().height / 2).rounded()))
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        if (kind == .primary || kind == .danger) && isEnabled { drawPrimary(); return }
         if isBordered { super.draw(dirtyRect); return }
         if isEnabled && (chosen || hovered || isHighlighted) {
             let fill = chosen ? WorkspaceStyle.selection : NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.13 : 0.06)
@@ -271,119 +290,6 @@ struct LocalAccess: Equatable {
                  ink, x: symbol.isEmpty ? 12 : 40)
         if !shortcut.isEmpty {
             drawText(shortcut, .systemFont(ofSize: 11), .secondaryLabelColor, x: bounds.maxX - 33)
-        }
-    }
-}
-
-/// An unboxed connection area. Only the small device drawing needs a backing
-/// store. The illustration is decorative and never conveys connection state.
-@MainActor final class ConnectionCard: NSView {
-    let artwork = DeviceArtwork()
-    var files = false { didSet { artwork.files = files } }
-    override var isFlipped: Bool { true }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        artwork.wantsLayer = true
-        artwork.setAccessibilityElement(false)
-        addSubview(artwork)
-    }
-    @available(*, unavailable) required init?(coder: NSCoder) { nil }
-
-    override func layout() {
-        super.layout()
-        let width = min(236, max(0, bounds.width - 384))
-        artwork.isHidden = width < 144
-        artwork.frame = NSRect(x: bounds.width - width, y: 0, width: width, height: bounds.height)
-    }
-}
-
-@MainActor final class DeviceArtwork: NSView {
-    var files = false { didSet { if files != oldValue { needsDisplay = true } } }
-    override var isFlipped: Bool { true }
-    override var wantsUpdateLayer: Bool { true }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-
-    override func viewDidChangeBackingProperties() {
-        super.viewDidChangeBackingProperties()
-        needsDisplay = true
-    }
-
-    override func updateLayer() {
-        guard let layer, !bounds.isEmpty else { return }
-        let density = min(3, max(1, window?.backingScaleFactor ?? 2))
-        let width = Int(ceil(bounds.width * density)), height = Int(ceil(bounds.height * density))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                     bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return }
-        bitmap.translateBy(x: 0, y: CGFloat(height))
-        bitmap.scaleBy(x: density, y: -density)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: true)
-        draw(bounds)
-        NSGraphicsContext.restoreGraphicsState()
-        layer.contents = bitmap.makeImage()
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext, !bounds.isEmpty else { return }
-        let scale = min(bounds.width / 236, bounds.height / 156)
-        context.saveGState()
-        defer { context.restoreGState() }
-        context.translateBy(x: bounds.midX - 118 * scale, y: bounds.midY - 78 * scale)
-        context.scaleBy(x: scale, y: scale)
-        let ink = WorkspaceStyle.ink
-        let edge = WorkspaceStyle.tint(0xB8C8D7, 0x7A8C9E)
-        let shell = WorkspaceStyle.tint(0xE3EAF1, 0x485667)
-        let back = NSRect(x: 14, y: 16, width: 152, height: 103)
-        let front = NSRect(x: 108, y: 69, width: 112, height: 69)
-
-        func screen(_ rect: NSRect, ocean: Bool) {
-            context.saveGState()
-            context.setShadow(offset: .init(width: 0, height: -4), blur: 11, color: ink(0x092447, 0.14).cgColor)
-            WorkspaceStyle.box(rect, 9, shell, stroke: edge)
-            context.restoreGState()
-            context.saveGState()
-            let glass = rect.insetBy(dx: 4, dy: 4)
-            NSBezierPath(roundedRect: glass, xRadius: 6, yRadius: 6).addClip()
-            context.translateBy(x: glass.minX, y: glass.minY)
-            context.scaleBy(x: glass.width / 160, y: glass.height / 100)
-            let colors = ocean ? [0xB0FFEB, 0x30DBCC, 0x00B5B0, 0x046D92] : [0xACDFFF, 0x55AFFF, 0x2478FA, 0x1933C4]
-            let area = NSRect(x: 0, y: 0, width: 160, height: 100)
-            NSGradient(starting: ink(colors[0], 1), ending: ink(colors[2], 1))?.draw(in: area, angle: 68)
-            for i in 0...1 {
-                let wave = NSBezierPath()
-                let y = CGFloat(i * 22)
-                wave.move(to: .init(x: -4, y: 49 + y))
-                wave.curve(to: .init(x: 168, y: -12 + y), controlPoint1: .init(x: 62, y: 112 + y),
-                           controlPoint2: .init(x: 80, y: 0 + y))
-                wave.line(to: .init(x: 168, y: 102))
-                wave.line(to: .init(x: -4, y: 102))
-                wave.close()
-                NSGradient(starting: ink(colors[i + 1], 1), ending: ink(colors[i + 2], 1))?.draw(in: wave, angle: 15)
-            }
-            NSGradient(starting: ink(colors[3], 0), ending: ink(colors[3], 0.8))?.draw(in: area, angle: 82)
-            context.restoreGState()
-        }
-        WorkspaceStyle.box(NSRect(x: 77, y: 110, width: 26, height: 25), 3, edge)
-        WorkspaceStyle.box(NSRect(x: 62, y: 132, width: 56, height: 4), 2, shell, stroke: edge)
-        screen(back, ocean: false)
-        screen(front, ocean: true)
-        WorkspaceStyle.box(NSRect(x: 100, y: 135, width: 128, height: 6), 3, shell, stroke: edge)
-        let circle = NSRect(x: 82, y: 54, width: 46, height: 46)
-        context.setShadow(offset: .init(width: 0, height: -3), blur: 9, color: ink(0x002C63, 0.22).cgColor)
-        WorkspaceStyle.box(circle, 23, NSColor.white)
-        context.setShadow(offset: .zero, blur: 0, color: nil)
-        let mark = files ? "folder.fill" : "arrow.left.arrow.right"
-        if let icon = WorkspaceStyle.icon(mark, ink(0x1368DA, 1), size: 20, weight: .semibold) {
-            icon.draw(in: .init(x: circle.midX - icon.size.width / 2, y: circle.midY - icon.size.height / 2,
-                                width: icon.size.width, height: icon.size.height),
-                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
     }
 }

@@ -226,9 +226,10 @@ extension SettingsWindowTests {
         let root = try #require(window.contentView)
         let body = try #require(root.subviews.compactMap { $0 as? NSScrollView }.first)
         func controls(in view: NSView) -> [NSControl] {
+            if view.isHidden { return [] }
             if let field = view as? NSTextField { return field.isEditable ? [field] : [] }
-            if let button = view as? NSButton { return [button] }
-            if let toggle = view as? NSSwitch { return [toggle] }
+            if let control = view as? NSControl,
+                control is NSButton || control is NSSwitch || control is NSSegmentedControl { return [control] }
             return view.subviews.flatMap { controls(in: $0) }
         }
         let initial = window.frame.size
@@ -246,8 +247,16 @@ extension SettingsWindowTests {
                     let document = try #require(body.documentView)
                     #expect(controller.panelFits && body.contentView.bounds.minY == 0)
                     #expect(!body.hasHorizontalScroller)
+                    let visible = controls(in: document)
+                    let disclosure = try #require(visible.first { $0.identifier?.rawValue == "settings-advanced" })
+                    let collapsedHeight = document.bounds.height
+                    #expect(body.documentVisibleRect.contains(disclosure.convert(disclosure.bounds, to: document)))
+                    #expect(visible.allSatisfy { document.bounds.contains($0.convert($0.bounds, to: document)) })
+                    try #require(disclosure.sendAction(disclosure.action, to: disclosure.target))
+                    root.layoutSubtreeIfNeeded()
                     let rows = controls(in: document)
-                    #expect(!rows.isEmpty)
+                    #expect(rows.count > visible.count && document.bounds.height > collapsedHeight)
+                    #expect(controller.panelFits)
                     let fixed = root.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
                     #expect(fixed.contains { $0.title == "保存设置" })
                     for control in fixed + rows {
@@ -276,10 +285,51 @@ extension SettingsWindowTests {
                     let last = try #require(rows.last)
                     last.scrollToVisible(last.bounds)
                     #expect(body.documentVisibleRect.contains(last.convert(last.bounds, to: document)))
+                    try #require(disclosure.sendAction(disclosure.action, to: disclosure.target))
+                    root.layoutSubtreeIfNeeded()
+                    #expect(controls(in: document) == visible && document.bounds.height == collapsedHeight)
                     #expect(!controller.hasChanges)
                 }
             }
         }
+        #expect(!FileManager.default.fileExists(atPath: store.file.path))
+    }
+}
+
+extension SettingsWindowTests {
+    @Test func invalidAdvancedDraftSurvivesCollapseAndCanBeRevealedFromAnotherPage() throws {
+        _ = NSApplication.shared
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SettingsStore(file: dir.appendingPathComponent("settings.json"))
+        let controller = try SettingsWindowController(store: store)
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        window.setContentSize(window.minSize)
+        let root = try #require(window.contentView)
+        let scroll = try #require(root.subviews.compactMap { $0 as? NSScrollView }.first)
+        let document = try #require(scroll.documentView)
+        let disclosure = try #require(document.subviews.first { $0.identifier?.rawValue == "settings-advanced" } as? NSButton)
+        func findCap(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable, field.accessibilityLabel() == "视频上限 (kbps)" {
+                return field
+            }
+            for child in view.subviews {
+                if let cap = findCap(in: child) { return cap }
+            }
+            return nil
+        }
+        let cap = try #require(findCap(in: document))
+        try #require(disclosure.sendAction(disclosure.action, to: disclosure.target))
+        cap.stringValue = "abc"
+        try #require(disclosure.sendAction(disclosure.action, to: disclosure.target))
+        #expect(cap.isHiddenOrHasHiddenAncestor)
+        controller.select(.display)
+        #expect(throws: SettingsIssue.badRate) { try controller.draft() }
+        controller.revealInvalidSetting(.badRate)
+        #expect(scroll.documentView === document && !cap.isHiddenOrHasHiddenAncestor)
+        #expect(scroll.documentVisibleRect.contains(cap.convert(cap.bounds, to: document)))
+        #expect(cap.stringValue == "abc" && controller.hasChanges)
         #expect(!FileManager.default.fileExists(atPath: store.file.path))
     }
 }

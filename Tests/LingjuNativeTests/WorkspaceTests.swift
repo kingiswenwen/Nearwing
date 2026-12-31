@@ -656,7 +656,7 @@ struct WorkspaceTests {
                 for page in WorkspacePage.allCases {
                     home.select(page)
                     ui.layoutSubtreeIfNeeded()
-                    #expect(ui.bounds.contains(ui.directory.frame))
+                    #expect(win.toolbarStyle == .unified && win.toolbar?.isVisible == true)
                     #expect(ui.bounds.contains(ui.scroll.frame))
                     #expect(ui.bounds.contains(ui.add.frame))
                     #expect(!ui.section.frame.intersects(ui.meter.frame))
@@ -823,8 +823,8 @@ extension WorkspaceTests {
         let restoredContent = home.workspace
         let restored = try #require(home.window)
         restoredContent.layoutSubtreeIfNeeded()
-        #expect(restored.contentView === home.workspace && restored.delegate === home)
-        #expect(home.workspace.bounds.size == size && home.workspace.search.stringValue.isEmpty)
+        #expect(restoredContent.window === restored && restored.delegate === home)
+        #expect(restored.contentView?.bounds.size == size && home.workspace.search.stringValue.isEmpty)
         #expect(home.page == .devices && home.workspace.hero.isHidden && home.visibleDevices == [desk])
         #expect(home.workspace.table.numberOfRows == 1 && home.access.status == "等待显示器")
         #expect(!FileManager.default.fileExists(atPath: store.file.path))
@@ -832,45 +832,91 @@ extension WorkspaceTests {
 }
 
 extension WorkspaceTests {
-    @Test func workspaceRedrawsReuseBackgroundLayersAndKeepOnlyOneIllustration() throws {
+    @Test func nativeSidebarAndToolbarKeepTheListCompactWithoutDisclosingAddresses() throws {
         _ = NSApplication.shared
         let store = freshStore()
         defer { try? FileManager.default.removeItem(at: store.file.deletingLastPathComponent()) }
+        var settings = try store.load()
+        let server = publicProfile()
+        settings.server = server
+        settings.access = ClientSettings.Access.Preset.office.access
+        try store.save(settings)
+        let book = DeviceBook(store: store, server: server)
+        try book.add(Device(id: "100000001", alias: "书房"))
         let home = try HomeWindowController(store: store)
         defer { home.close() }
         let window = try #require(home.window)
         let content = home.workspace
-        let banner = content.hero.artwork
-        try #require(content.wantsUpdateLayer && banner.wantsUpdateLayer && content.access.wantsUpdateLayer)
-        for width in [828, 924, 1190] {
+        let split = try #require(window.contentViewController as? NSSplitViewController)
+        #expect(split.splitViewItems.first?.behavior == .sidebar)
+        #expect(window.toolbar?.items.contains(where: { $0.itemIdentifier == .toggleSidebar }) == true)
+        func labels(_ view: NSView) -> [String] {
+            [view.toolTip, (view as? NSTextField)?.stringValue, (view as? NSButton)?.title].compactMap { $0 }
+                + view.subviews.flatMap(labels)
+        }
+        for width in [804, 924, 1190] {
             window.setContentSize(.init(width: width, height: 650))
-            for page in [WorkspacePage.desktop, .transfer] {
+            for page in WorkspacePage.allCases {
                 home.select(page)
-                content.layoutSubtreeIfNeeded()
-                content.updateLayer()
-                content.access.updateLayer()
-                banner.updateLayer()
-                let backgrounds = content.layer?.sublayers?.count
-                let status = content.access.layer?.sublayers?.count
-                let image = try #require(banner.layer?.contents)
-                try #require(CFGetTypeID(image as CFTypeRef) == CGImage.typeID)
-                let art = image as! CGImage
-                #expect(art.width == Int(ceil(banner.bounds.width * window.backingScaleFactor)))
-                #expect(art.height == Int(ceil(banner.bounds.height * window.backingScaleFactor)))
-                #expect(content.hero.subviews.compactMap { $0 as? DeviceArtwork }.count == 1)
-                #expect(content.hero.layer?.contents == nil)
-                #expect(banner.bounds.width <= 236 && banner.bounds.height <= 158)
-                #expect(art.bytesPerRow * art.height <= 2 * 1024 * 1024)
-                #expect(banner.files == (page == .transfer))
-                #expect(content.layer?.contents == nil && content.access.layer?.contents == nil)
-                for _ in 0..<4 {
-                    content.updateLayer()
-                    content.access.updateLayer()
+                window.contentView?.layoutSubtreeIfNeeded()
+                #expect(content.scroll.frame.height == content.table.rowHeight)
+                #expect(content.table.rowHeight <= 50)
+                #expect(content.header.isHidden == (page == .transfer))
+                #expect(content.primary.kind == .primary)
+                #expect(content.permissions.title.contains("日常办公"))
+                let displayed = labels(content) + labels(content.sidebar)
+                    + (window.toolbar?.items.flatMap { [$0.label, $0.toolTip ?? ""] } ?? [])
+                for value in [server.idServer, server.relayServer, server.publicKey] {
+                    #expect(!displayed.contains { $0.contains(value) })
                 }
-                #expect(content.layer?.sublayers?.count == backgrounds)
+                content.access.updateLayer()
+                let status = content.access.layer?.sublayers?.count
+                for _ in 0..<4 { content.access.updateLayer() }
                 #expect(content.access.layer?.sublayers?.count == status)
             }
         }
+    }
+
+    @Test func statusAndPairingReflectSeparateEvidenceAndClearOnServerChange() async throws {
+        _ = NSApplication.shared
+        let store = freshStore()
+        defer { try? FileManager.default.removeItem(at: store.file.deletingLastPathComponent()) }
+        var settings = try store.load()
+        let server = publicProfile()
+        let desk = try Device(id: "728615094", alias: "书房")
+        settings.server = server
+        try store.save(settings)
+        try DeviceBook(store: store, server: server).add(desk)
+        let home = try HomeWindowController(store: store, pairLookup: { settings, id in
+            settings.server == server && id == desk.id
+        })
+        defer { home.close() }
+        let table = home.workspace.table
+        func row() throws -> DeviceCell {
+            home.window?.contentView?.layoutSubtreeIfNeeded()
+            return try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? DeviceCell)
+        }
+        let cell = try row()
+        for _ in 0..<100 where cell.pairing.stringValue == "待确认" {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(cell.pairing.stringValue == "有密钥" && cell.status.stringValue == "未知")
+        home.updatePresence(.connecting, device: desk, server: server, trusted: true)
+        #expect(cell.status.stringValue == "连接中" && cell.recent.stringValue == "—")
+        home.updatePresence(.online, device: desk, server: server, trusted: true)
+        home.recordApproved(desk, server: server, desktop: true)
+        #expect(cell.status.stringValue == "在线" && cell.pairing.stringValue == "已验证")
+        #expect(cell.recent.stringValue != "—")
+        home.updatePresence(.offline, device: desk, server: server, trusted: true)
+        #expect(cell.status.stringValue == "上次离线" && cell.pairing.stringValue == "有密钥")
+        settings.server?.idServer = "other.example.test"
+        try store.save(settings)
+        try DeviceBook(store: store, server: settings.server).add(desk)
+        try home.refreshIfNeeded()
+        home.updatePresence(.online, device: desk, server: server, trusted: true)
+        let changed = try row()
+        #expect(changed.status.stringValue == "未知" && changed.recent.stringValue == "—")
+        #expect(changed.pairing.stringValue != "已验证")
     }
 }
 
@@ -958,7 +1004,7 @@ extension WorkspaceTests {
     @Test func localNameAndIDFitBeforeCopyAndDisconnectAtMinimumWidth() throws {
         _ = NSApplication.shared
         let strip = AccessStrip(frame: NSRect(x: 0, y: 0, width: 576, height: 72))
-        for device in ["", "我的 MacBook Pro"] {
+        for device in ["", "我的 MacBook Pro", "这台 Mac"] {
             for id in [nil, "682304175", "9876554327065870"] {
                 let active = id != nil
                 strip.show(.init(id: id, enabled: active, listening: active, connected: active, status: "正在共享屏幕"),
@@ -971,6 +1017,7 @@ extension WorkspaceTests {
                 #expect(strip.name.frame.maxX < strip.state.frame.minX)
                 if active {
                     #expect(strip.detail.frame.maxX < strip.copy.frame.minX)
+                    #expect(!strip.state.frame.intersects(strip.copy.frame))
                     #expect(strip.copy.frame.maxX < strip.stop.frame.minX)
                 }
             }
@@ -992,15 +1039,14 @@ extension WorkspaceTests {
         let ui = home.workspace
         ui.layoutSubtreeIfNeeded()
         let nav = ui.navigation[0].frame
-        let start = ui.hero.frame.minX
-        #expect(ui.scroll.frame.height == 4 * ui.table.rowHeight)
+        #expect(ui.scroll.isHidden && ui.header.isHidden)
         let rail = try #require(preferences.window?.contentView?.subviews.first { view in
             view.subviews.contains { $0 is BrandHeader }
         })
         let panes = rail.subviews.compactMap { $0 as? WorkspaceButton }
         #expect(panes.count == SettingsPane.allCases.count)
         for pane in panes {
-            #expect(pane.frame.size == nav.size)
+            #expect(pane.frame.height == nav.height)
             pane.performClick(nil)
             #expect(panes.filter(\.chosen) == [pane])
             #expect(pane.accessibilityLabel() == SettingsPane(rawValue: pane.tag)?.info.0)
@@ -1011,13 +1057,14 @@ extension WorkspaceTests {
             home.select(.desktop)
             home.updateHost(.init())
             ui.layoutSubtreeIfNeeded()
-            #expect(ui.navigation[0].frame == nav && ui.hero.frame.minX == start)
+            #expect(ui.navigation[0].frame == nav && ui.hero.frame.minX == ui.access.frame.minX)
             let edit = ui.access.edit.frame
-            let connect = ui.primary.frame
+            #expect(ui.primary.frame.maxY <= ui.hero.bounds.height)
             home.updateHost(.init(id: "987654321", enabled: true, listening: true, status: "等待连接"))
             home.select(.transfer)
             ui.layoutSubtreeIfNeeded()
-            #expect(ui.primary.frame == connect)
+            #expect(ui.hero.frame.minX > ui.scroll.frame.maxX)
+            #expect(ui.hero.bounds.contains(ui.primary.frame) && ui.access.frame.width > 540)
             #expect(ui.access.edit.frame == edit)
             #expect(ui.access.stop.frame.maxX + 8 <= edit.minX)
             #expect(ui.access.copy.frame.maxX < ui.access.stop.frame.minX)
@@ -1040,7 +1087,7 @@ extension WorkspaceTests {
         home.openGuide = { guides += 1 }
         home.openPeer = { direct += 1 }
         ui.guide.performClick(nil)
-        ui.direct.performClick(nil)
+        home.navigateFromGuide(.direct)
         #expect(guides == 1 && direct == 1 && !home.canDialByID && !home.access.enabled)
         #expect(!FileManager.default.fileExists(atPath: store.file.path))
 
@@ -1059,7 +1106,7 @@ extension WorkspaceTests {
                 for page in WorkspacePage.allCases {
                     home.select(page)
                     ui.layoutSubtreeIfNeeded()
-                    for group in [ui as NSView, ui.hero, ui.access] where !group.isHidden {
+                    for group in [ui as NSView, ui.sidebar, ui.hero, ui.access] where !group.isHidden {
                         let visible = group.subviews.filter { !$0.isHidden && $0 is NSControl }
                         for (offset, view) in visible.enumerated() {
                             #expect(group.bounds.contains(view.frame) && !view.frame.isEmpty)
@@ -1071,7 +1118,7 @@ extension WorkspaceTests {
                         }
                     }
                     if !ui.hero.isHidden {
-                        #expect(!ui.hero.artwork.frame.intersects(ui.primary.frame))
+                        #expect(!ui.hero.frame.intersects(ui.scroll.frame))
                         #expect(!ui.scroll.frame.intersects(ui.access.frame))
                     }
                     if configured {
@@ -1081,5 +1128,41 @@ extension WorkspaceTests {
                 }
             }
         }
+    }
+}
+
+extension WorkspaceTests {
+    @Test func fileSelectionOnlyFillsTheRequestAndClearsWhenFilteredOut() throws {
+        _ = NSApplication.shared
+        let store = freshStore()
+        defer { try? FileManager.default.removeItem(at: store.file.deletingLastPathComponent()) }
+        var settings = try store.load()
+        settings.access = ClientSettings.Access.Preset.office.access
+        settings.server = publicProfile()
+        try store.save(settings)
+        let desk = try Device(id: "456123789", alias: "书房")
+        try DeviceBook(store: store, server: settings.server).add(desk)
+        let home = try HomeWindowController(store: store)
+        defer { home.close() }
+        let ui = home.workspace
+        home.select(.transfer)
+        ui.table.selectRowIndexes([0], byExtendingSelection: false)
+        #expect(ui.deviceID.stringValue == Device.prettyID(desk.id))
+        #expect(home.window?.attachedSheet == nil && !home.access.enabled)
+        ui.search.stringValue = "其他设备"
+        home.applySearch()
+        #expect(ui.deviceID.stringValue.isEmpty && ui.table.selectedRow == -1)
+        home.resetSearch()
+        var opened = 0
+        home.openFileRequest = { opened += 1 }
+        ui.table.selectRowIndexes([0], byExtendingSelection: false)
+        home.prepareIDReview(try Device(id: "987654321", alias: "临时设备"))
+        home.applySearch()
+        #expect(ui.deviceID.stringValue == "987 654 321" && ui.table.selectedRow == -1)
+        #expect(ui.incoming.title == "设置文件接收")
+        home.updateHost(.init(enabled: true, connected: true, awaiting: true, hasIncomingFile: true))
+        ui.incoming.performClick(nil)
+        #expect(ui.incoming.title == "查看来访请求" && opened == 1)
+        #expect(try store.load() == settings)
     }
 }

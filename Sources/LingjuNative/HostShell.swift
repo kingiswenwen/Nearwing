@@ -25,6 +25,7 @@ final class HostShell: NSObject {
         super.init()
         home.observeHost = { [weak self] in self?.host.footprint ?? .inactive }
         home.openHost = { [weak self] in self?.open() }
+        home.openFileRequest = { [weak self] in self?.showFileRequest() }
         home.openPeer = { [weak self] in self?.openDirect() }
         home.stopHost = { [weak self] in self?.stop() }
         home.disconnectHost = { [weak self] in self?.disconnect() }
@@ -330,7 +331,8 @@ final class HostShell: NSObject {
         home?.updateHost(LocalAccess(
             id: host.deviceID, enabled: host.enabled, listening: host.registered,
             connected: host.session != nil || host.file != nil, awaiting: host.awaitingApproval,
-            status: host.status, detail: host.detail, warning: host.warning, direct: host.listener != nil))
+            status: host.status, detail: host.detail, warning: host.warning, direct: host.listener != nil,
+            hasIncomingFile: host.file != nil))
         guard host.enabled else {
             if let indicator { NSStatusBar.system.removeStatusItem(indicator) }
             indicator = nil

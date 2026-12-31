@@ -37,7 +37,7 @@ import Testing
             checkOverlay(root)
             let audio = try #require(root.subviews.compactMap { $0 as? NSButton }
                 .first { $0.accessibilityIdentifier() == "host-approve-audio" })
-            #expect(audio.state == .off && audio.toolTip?.contains("建议关闭") == true)
+            #expect(audio.state == .off && audio.toolTip?.contains("不含麦克风") == true)
             panel.configure(request, pending: false, control: true, index: 15, count: 16, audio: true)
             panel.updateExchange(enabled: false, available: false, syncing: true)
             checkOverlay(root)
@@ -98,5 +98,29 @@ import Testing
         #expect(panel.statusText.contains("等待双方确认"))
         try panel.update(.files(TransferNotice.parse(Data(#"{"state":"done"}"#.utf8))))
         verify("文件已传完")
+    }
+}
+
+extension SharingPanelTests {
+    @Test func remoteFileSizeStaysVisibleWhenResizingInBothAppearances() throws {
+        _ = NSApplication.shared
+        let panel = TransferWindowController(alias: "示例")
+        defer { panel.close() }
+        let window = try #require(panel.window)
+        let root = try #require(window.contentView)
+        let scroll = try #require(root.subviews.compactMap { $0 as? NSScrollView }.first)
+        let table = try #require(scroll.documentView as? NSTableView)
+        let list = #"{"state":"list","epoch":1,"directory":"/","atRoot":true,"direction":"download","entries":[{"name":"test.txt","directory":false,"size":5}]}"#
+        try panel.update(.files(TransferNotice.parse(Data(list.utf8))))
+        for mode in [NSAppearance.Name.aqua, .darkAqua] {
+            window.appearance = NSAppearance(named: mode)
+            for size in [NSSize(width: 920, height: 550), window.contentMinSize] {
+                window.setContentSize(size)
+                root.layoutSubtreeIfNeeded()
+                let area = table.rect(ofColumn: 1)
+                #expect(area.width >= 110 && area.maxX <= scroll.contentSize.width + 1)
+                #expect(table.numberOfRows == 1)
+            }
+        }
     }
 }

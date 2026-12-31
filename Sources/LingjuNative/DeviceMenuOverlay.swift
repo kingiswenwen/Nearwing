@@ -47,8 +47,18 @@ import AppKit
         let width: CGFloat = 204
         let height = menu.items.reduce(CGFloat(12)) { $0 + ($1.isSeparatorItem ? 9 : 32) }
         let rect = anchor.convert(anchor.bounds, to: workspace)
-        let y = rect.maxY + 4 + height <= bounds.maxY - 8 ? rect.maxY + 4 : rect.minY - height - 4
-        panel.frame = NSRect(x: rect.maxX - width, y: y, width: width, height: height)
+        let safeTop = workspace.safeAreaInsets.top + 6
+        let bottom = bounds.maxY - 8 - height
+        var origin = NSPoint(x: rect.maxX - width, y: rect.maxY + 4)
+        if origin.y > bottom {
+            origin.y = rect.minY - height - 4
+            if origin.y < safeTop {
+                // At the middle of a short window neither vertical side fits.
+                origin.x = rect.minX > width + 8 ? rect.minX - width - 4 : rect.maxX + 4
+                origin.y = min(bottom, max(safeTop, rect.midY - height / 2))
+            }
+        }
+        panel.frame = NSRect(origin: origin, size: NSSize(width: width, height: height))
         addSubview(panel)
 
         // NSBox content coordinates have their origin at the bottom left.

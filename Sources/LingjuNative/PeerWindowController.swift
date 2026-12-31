@@ -40,7 +40,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
     private let disclosure = NSButton(title: "系统权限…", target: nil, action: nil)
     private let key = NSTextField(labelWithString: "开启后生成")
     private let copy = NSButton(title: "复制", target: nil, action: nil)
-    private let primary = NSButton(title: "连接", target: nil, action: nil)
+    private let primary = WorkspaceButton("连接", kind: .primary)
     private let cancel = NSButton(title: "关闭", target: nil, action: nil)
     private let status = NSTextField(wrappingLabelWithString: "")
     private let note = NSTextField(wrappingLabelWithString: "")
@@ -199,9 +199,9 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         place(targetPin, 140, 220, 524, 28, host: false)
         separator(204, host: false)
         place(control, 40, 165, 276, 28, host: false)
-        place(WorkspaceStyle.text("建议先关闭。只看画面时不用请求控制。", 12, .regular, .secondaryLabelColor),
+        place(WorkspaceStyle.text("需要点击或打字时，请求键鼠控制。", 12, .regular, .secondaryLabelColor),
               322, 169, 342, 20, host: false)
-        WorkspaceStyle.help(control, "建议先关闭，只看画面。勾选后会申请用键盘和鼠标操作对方的 Mac，须双方允许。灰色时先在设置的「访问权限」中开启键盘与鼠标。")
+        WorkspaceStyle.help(control, "勾选后会申请用键盘和鼠标操作对方的 Mac，须双方允许。灰色时先在设置的「访问权限」中开启键盘与鼠标。")
 
         for y: CGFloat in [307, 256, 205] { separator(y, host: true) }
         row("共享范围", 332, host: true)
@@ -235,7 +235,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         place(allow, 140, 267, 150, 28, host: true)
         place(inputHint, 296, 271, 226, 20, host: true)
         allow.state = settings.input ? .on : .off
-        WorkspaceStyle.help(allow, "建议关闭，让对方只能看。打开后，对方通过验证并获准控制时可在本机打字、点击。只在信任对方时开启。发测试图时不可用。")
+        WorkspaceStyle.help(allow, "打开后，对方通过验证并获准控制时可在本机打字、点击。只在信任对方时开启。发测试图时不可用。")
         place(disclosure, 526, 265, 142, 32, host: true)
         disclosure.target = self
         disclosure.action = #selector(permissions)
@@ -361,7 +361,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         disclosure.isEnabled = allow.isEnabled
         minutes.isHidden = !hosting || !onlyPattern
         testHint.isHidden = minutes.isHidden
-        inputHint.stringValue = onlyPattern ? "发测试图时不能控制本机。" : "建议关闭。勾选后对方可操作本机。"
+        inputHint.stringValue = onlyPattern ? "发测试图时不能控制本机。" : "勾选后对方可在获准时操作本机。"
         screen.isHidden = !hosting || onlyPattern
         resolution.isHidden = screen.isHidden
         let keyboard = (try? host.storage.store.load().access.input) == true
@@ -377,7 +377,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
             ? "请先让两台 Mac 加入同一局域网或虚拟网络。向对方索取「私网连接信息」，粘贴后核对即可。也可以分开填写地址、端口和校验码。"
             : "填写被控 Mac 的 DDNS 或 IP。请通过可信渠道核对主机校验码。公网入站需要网络允许访问该端口。"
         primary.isEnabled = !hosting || active || (!busy && !host.enabled && !choices.isEmpty)
-        primary.title = hosting ? (active ? "停止直连" : (onlyPattern ? "开启直连验证" : "开启屏幕共享")) : "验证主机并连接"
+        primary.rename(hosting ? (active ? "停止直连" : (onlyPattern ? "开启直连验证" : "开启屏幕共享")) : "验证主机并连接")
         primary.bezelColor = hosting && active ? .systemRed : .controlAccentColor
         WorkspaceStyle.help(cancel, hosting
             ? "关闭窗口并停止本次直连。校验码会失效，密码会清除。"
@@ -520,8 +520,8 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         sound.isEnabled = hosting || settings.access.audio
         AuthenticationPrompt.explainClipboard(text)
         WorkspaceStyle.help(sound, hosting
-            ? "勾选后对方可在获准后听到本机系统声音，不包含麦克风。通常建议关闭。"
-            : "勾选后请求播放对方的系统声音，不包含麦克风。不需要听声音时建议关闭。")
+            ? "勾选后对方可在获准后听到本机系统声音，不包含麦克风。"
+            : "勾选后请求播放对方的系统声音，不包含麦克风。")
         WorkspaceStyle.help(files, "默认关闭。勾选后允许单独发起文件连接。每个文件仍需在本机选择和确认，不会共享整个文件夹。")
         let stack = NSStackView(views: hosting ? [text, sound, files] : [text, sound])
         stack.spacing = 10

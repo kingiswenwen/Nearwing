@@ -85,13 +85,14 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
     var onConnectionAction: ((ConnectionAction) -> Void)?
     private let parent = NSButton(title: "上一级", target: nil, action: nil)
     private let reload = NSButton(title: "刷新", target: nil, action: nil)
-    private let upload = NSButton(title: "上传文件…", target: nil, action: nil)
-    private let download = NSButton(title: "下载文件…", target: nil, action: nil)
+    private let upload = WorkspaceButton("上传文件…", symbol: "arrow.up", kind: .primary)
+    private let download = WorkspaceButton("下载文件…", symbol: "arrow.down", kind: .primary)
     private let cancel = NSButton(title: "取消传输", target: nil, action: nil)
     private let reveal = NSButton(title: "在访达中显示", target: nil, action: nil)
     private let disconnect = NSButton(title: "断开", target: nil, action: nil)
     var onClose: (() -> Void)?
     var onAvailable: (() -> Void)?
+    var onPresence: ((DevicePresence) -> Void)?
     var entryCount: Int { items.count }
     var statusText: String { status.stringValue }
     var targetID: String? { process?.deviceID }
@@ -122,7 +123,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
             button.action = action
             button.controlSize = .large
             WorkspaceStyle.help(button, help)
-            if !symbol.isEmpty {
+            if !symbol.isEmpty && !(button is WorkspaceButton) {
                 button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
                 button.imagePosition = .imageLeading
                 if #available(macOS 26, *) { button.bezelStyle = .glass }
@@ -150,14 +151,17 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         scroll.layer?.masksToBounds = true
         let name = NSTableColumn(identifier: .init("name"))
         name.title = "远端文件"
-        name.width = 550
+        name.minWidth = 160
+        name.width = 240
+        name.resizingMask = [.autoresizingMask, .userResizingMask]
         let size = NSTableColumn(identifier: .init("size"))
         size.title = "大小"
         size.width = 128
         size.resizingMask = []
         table.addTableColumn(name)
         table.addTableColumn(size)
-        table.style = .inset
+        table.style = .fullWidth
+        table.autoresizingMask = [.width]
         table.backgroundColor = WorkspaceStyle.surface
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
         table.rowHeight = 38
@@ -260,6 +264,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
                 if !Task.isCancelled { self?.fail(error) }
             }
         }
+        onPresence?(.connecting)
     }
 
     private var selected: TransferNotice.Item? {
@@ -280,8 +285,8 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         let folder = selected?.directory == true
         let action = folder ? "打开文件夹" : "下载文件…"
         if download.title != action {
-            download.title = action
-            download.image = NSImage(systemSymbolName: folder ? "folder" : "arrow.down", accessibilityDescription: nil)
+            download.symbol = folder ? "folder" : "arrow.down"
+            download.rename(action)
             WorkspaceStyle.help(download, folder ? "查看对方共享的这个文件夹。只能下载单个文件。"
                 : "选择本机保存位置后，下载选中的文件。不会覆盖同名文件。")
         }
@@ -299,7 +304,9 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         if column?.identifier.rawValue == "size" {
             let text = NSTextField(labelWithString: item.directory ? "—" : showSize(item.size))
             text.textColor = .secondaryLabelColor
-            return text
+            let group = NSStackView(views: [text, NSView()])
+            group.orientation = .horizontal
+            return group
         }
         let icon = NSImageView()
         icon.image = NSImage(
@@ -425,6 +432,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         case .approved(let direct):
             guard process?.authentication.active != true else { throw ViewerError.protocolViolation }
             fileProof = nil
+            onPresence?(.online)
             showNotice("folder", "正在读取共享文件", "已建立加密连接。")
             status.stringValue = "正在读取对方共享的文件…"
             window?.title = "文件传输 · \(alias) · 已加密 · " + (direct ? "P2P 直连" : "中转")
@@ -520,7 +528,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
     private func fail(_ error: Error) {
         if direction != nil && terminal == nil { terminal = "文件连接已中断，未收到完成确认。请在接收端核对后再重试。" }
         let duringSetup = epoch == 0 && terminal == nil
-        stop()
+        stop(error: error)
         if duringSetup, let onConnectionAction {
             hideNotice()
             let notice = ConnectionProblem(error: error, registration: registration)
@@ -539,7 +547,10 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         status.toolTip = status.stringValue
     }
 
-    func stop(finished: Bool = false) {
+    func stop(finished: Bool = false, error: Error? = nil) {
+        let finish = onPresence
+        onPresence = nil
+        onAvailable = nil
         loop?.cancel()
         loop = nil
         process?.stop()
@@ -568,6 +579,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         disconnect.contentTintColor = nil
         WorkspaceStyle.help(disconnect, "关闭这个窗口，已保存的文件不会被删除。")
         enableButtons()
+        finish?(DevicePresence(after: error))
     }
 
     func windowWillClose(_ notification: Notification) {

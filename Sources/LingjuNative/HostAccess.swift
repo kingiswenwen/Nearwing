@@ -253,6 +253,20 @@ struct HostKeychain: HostSecrets {
         ]
     }
 
+    // A list row needs only the existence of the item. Never return the
+    // secret, request authentication or accept this as proof of peer trust.
+    func contains(_ key: String) throws -> Bool {
+        var request = query(key)
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        request[kSecUseAuthenticationContext as String] = context
+        switch SecItemCopyMatching(request as CFDictionary, nil) {
+        case errSecSuccess: return true
+        case errSecItemNotFound: return false
+        default: throw HostIssue.keychain
+        }
+    }
+
     func load(_ key: String, interactive: Bool) throws -> Data? {
         var query = query(key)
         let context = LAContext()

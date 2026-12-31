@@ -166,6 +166,26 @@ struct ClientSettings: Codable, Equatable {
         // Default request on a paired shortcut. A user can also request sound
         // for one visit in the desktop sheet, subject to the system audio switch.
         var playsPairedAudio: Bool { audio && pairedAudio == true }
+
+        // Presets are shortcuts for editing the existing viewer switches. A
+        // saved profile never grants anything based on a second mode field.
+        enum Preset: Int, CaseIterable {
+            case viewOnly, office, full
+
+            var access: Access {
+                Access(input: self != .viewOnly, clipboard: self != .viewOnly, files: self != .viewOnly,
+                       audio: self == .full, autoClipboard: self == .full, pairedAudio: self == .full)
+            }
+        }
+
+        var preset: Preset? {
+            // Older files omit both optional permissions. Classify those as
+            // off without writing a new value when the user visits this page.
+            var normalized = self
+            normalized.autoClipboard = autoClipboard ?? false
+            normalized.pairedAudio = pairedAudio ?? false
+            return Preset.allCases.first { $0.access == normalized }
+        }
     }
 
     let version: Int

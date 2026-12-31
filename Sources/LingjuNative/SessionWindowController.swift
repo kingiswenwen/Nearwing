@@ -112,6 +112,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
     private var fps = ""
     var onClose: (() -> Void)?
     var onAvailable: (() -> Void)?
+    var onPresence: ((DevicePresence) -> Void)?
     var onDesktopAction: ((DesktopAction) -> Void)?
     enum DesktopAction: Int, CaseIterable {
         case favorite = 10, files, reverse
@@ -319,6 +320,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
                 self.disconnected(error)
             }
         }
+        onPresence?(.connecting)
     }
 
     private func disconnected(_ error: Error) {
@@ -339,6 +341,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
             delay = 5
         }
         clearConnection()
+        onPresence?(DevicePresence(after: error))
         window?.title = alias + " · 网络中断"
         closeButton.title = "取消重连"
         WorkspaceStyle.help(closeButton, "停止倒计时并关闭窗口，不再自动连接。")
@@ -397,7 +400,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
 
     private func fail(_ error: Error) {
         let registration = request?.registrationDiagnostic
-        stop()
+        stop(error: error)
         message.isHidden = true
         waitingSymbol.isHidden = true
         if onConnectionAction != nil {
@@ -940,7 +943,11 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
                 if keyframes.shouldRefresh(now: now) { refreshVideo() }
             }
             metrics.measure(sample, at: now)
-            route = metrics.snapshot(at: now).route
+            let snapshot = metrics.snapshot(at: now)
+            route = snapshot.route
+            if snapshot.approved && inputPolicy.stalled != wasStalled {
+                onPresence?(inputPolicy.stalled ? .unknown : .online)
+            }
             let elapsed = now - lastStats
             if elapsed > 0.25 {
                 fps = hasPicture ? String(format: "%.1f FPS", Double(frames) / elapsed) : ""
@@ -976,6 +983,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
             guard process?.authentication.active != true else { throw ViewerError.protocolViolation }
             metrics.approve(direct: direct, at: ProcessInfo.processInfo.systemUptime)
             route = metrics.snapshot().route
+            onPresence?(.online)
             message.stringValue = "已获授权，等待画面…"
             closeButton.title = "断开"
             WorkspaceStyle.help(closeButton, "立即结束桌面连接，同时停止键鼠、声音和剪贴板同步。")
@@ -1093,6 +1101,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
                 onAvailable()
             }
             if request?.trusted == true { recovery.pairedPicture() }
+            if inputPolicy.stalled && metrics.snapshot().approved { onPresence?(.online) }
             inputPolicy.picture()
             keyframes.recovered()
             let firstPicture = !hasPicture
@@ -1225,12 +1234,16 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
         surface.clear()
     }
 
-    private func stop() {
+    private func stop(error: Error? = nil) {
+        // An ended window can stay open for review after a new session starts.
+        let finish = onPresence
+        onPresence = nil
         onAvailable = nil
         onDesktopAction = nil
         clearConnection()
         targetID = nil
         session.close()
+        finish?(DevicePresence(after: error))
     }
 
     func windowWillClose(_ notification: Notification) {

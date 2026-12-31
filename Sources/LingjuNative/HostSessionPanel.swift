@@ -58,13 +58,13 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
     private var gestureToken: UInt64?
     private var gestureScreen = 0
     private let statusIcon = NSImageView()
-    private let refuse = NSButton(title: "拒绝", target: nil, action: nil)
-    private let view = NSButton(title: "仅查看", target: nil, action: nil)
+    private let refuse = WorkspaceButton("拒绝", kind: .danger)
+    private let view = WorkspaceButton("仅查看", kind: .primary)
     private let control = NSButton(title: "允许控制", target: nil, action: nil)
     private let send = NSButton(title: "发送文本…", target: nil, action: nil)
     private let receive = NSButton(title: "取回文本…", target: nil, action: nil)
     private let stopText = NSButton(title: "停止剪贴板同步", target: nil, action: nil)
-    private let shareAudio = NSButton(checkboxWithTitle: "本次共享系统声音（不含麦克风，建议关闭）", target: nil, action: nil)
+    private let shareAudio = NSButton(checkboxWithTitle: "本次共享系统声音（不含麦克风）", target: nil, action: nil)
     private let silence = NSButton(title: "停止声音", target: nil, action: nil)
     private var pendingToken: UInt64?
     private var remainingSeconds = 30
@@ -116,7 +116,7 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
         silence.setAccessibilityLabel("停止系统声音")
         WorkspaceStyle.help(silence, "停止把这台 Mac 的声音发给对方，屏幕仍然共享。想再开声音需要重新连接。")
         shareAudio.setAccessibilityIdentifier("host-approve-audio")
-        WorkspaceStyle.help(shareAudio, "可选，建议关闭。勾选后对方能听到系统播放的声音，包括通知声，不含麦克风。关闭后不传声音，下次连接要重新选择。")
+        WorkspaceStyle.help(shareAudio, "仅限本次。勾选后对方能听到系统播放的声音，包括通知声，不含麦克风。关闭后不传声音，下次连接要重新选择。")
         silence.isHidden = true
         shareAudio.isHidden = true
         refuse.action = #selector(end)
@@ -157,10 +157,10 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
             systemSymbolName: pending ? "person.badge.clock" : "display",
             accessibilityDescription: testingPeer ? "仅发送测试图" : (pending ? "请求访问" : "正在共享"))
         statusIcon.contentTintColor = pending ? .controlAccentColor : .systemRed
-        refuse.title = pending ? "拒绝" : "立即断开"
+        refuse.rename(pending ? "拒绝" : "立即断开")
         control.isHidden = !pending || !allowed || !request.input
         control.isEnabled = !control.isHidden
-        view.title = testingPeer ? "仅发测试图" : "仅查看"
+        view.rename(testingPeer ? "仅发测试图" : "仅查看")
         view.isHidden = !pending
         view.isEnabled = pending
         let soundRequested = request.audio && !request.automatic

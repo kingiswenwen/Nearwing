@@ -71,7 +71,7 @@ final class DesktopAccessChoice: NSView {
         lastMethod = selection
         let permission = selection != 0 ? "对方须提前允许声音，自动重连时不会继续请求。"
             : "对方要单独同意，双方都能随时停止。"
-        WorkspaceStyle.help(audio, "需要听到对方 Mac 的系统声音时再勾选，不采集麦克风。一般建议关闭，只看画面。" + permission)
+        WorkspaceStyle.help(audio, "勾选后请求对方 Mac 的系统声音，不采集麦克风。" + permission)
     }
 
     func request(_ device: Device, settings: ClientSettings, control: Bool) throws -> ViewerRequest {
@@ -137,8 +137,8 @@ final class AuthenticationPrompt {
     var active: Bool { alert != nil }
 
     static func explainClipboard(_ control: NSPopUpButton) {
-        WorkspaceStyle.help(control, "建议先关闭，不交换文字。双方允许键鼠和剪贴板后才可使用。需要时选手动，自动同步会覆盖剪贴板。")
-        control.item(at: 0)?.toolTip = "推荐。两台 Mac 的剪贴板互不影响。"
+        WorkspaceStyle.help(control, "双方允许键鼠和剪贴板后，可手动收发纯文本。自动同步会覆盖剪贴板。")
+        control.item(at: 0)?.toolTip = "两台 Mac 的剪贴板互不影响。"
         control.item(at: 1)?.toolTip = "需要传文字时自己点发送或取回，只传纯文本。"
         control.item(at: 2)?.toolTip = "双方都开启后，新复制的文字会自动覆盖另一端剪贴板。切换 App 后仍生效，勿复制密码。"
     }

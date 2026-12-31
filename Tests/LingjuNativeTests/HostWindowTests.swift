@@ -7,8 +7,8 @@ import Testing
 extension NSView {
     @MainActor var hostFormItems: [NSView] {
         subviews.flatMap { child -> [NSView] in
-            if let form = child as? HostForm { return form.subviews }
-            if let form = (child as? NSScrollView)?.documentView as? HostForm { return form.subviews }
+            if let form = child as? HostForm { return form.hostFormItems }
+            if let form = (child as? NSScrollView)?.documentView as? HostForm { return form.hostFormItems }
             return [child]
         }
     }
@@ -102,6 +102,12 @@ private final class HostButtonProbe: NSButtonCell {
         #expect(!controller.currentOptions.resume && !controller.currentOptions.keepAwake)
         #expect(controller.window?.isVisible == false)
         #expect(controller.window?.contentView?.subviews.isEmpty == false)
+        let actions = try #require(controller.window?.contentView).hostFormItems.compactMap { $0 as? WorkspaceButton }
+        let setup = try #require(actions.first { $0.title == "设置服务器…" && !$0.isHidden })
+        var requests = 0
+        controller.showSettings = { requests += 1 }
+        setup.performClick(nil)
+        #expect(requests == 1 && !controller.canStart && !host.enabled)
         #expect(!FileManager.default.fileExists(atPath: root.path))
         try host.restore()
         #expect(!host.running)
@@ -127,6 +133,81 @@ private final class HostButtonProbe: NSButtonCell {
         #expect(!panel.canStart && !host.enabled)
         #expect(panel.window?.contentView?.hostFormItems.compactMap { $0 as? NSButton }
             .contains { $0.title == "读取身份…" && $0.isEnabled } == true)
+        let fields = try #require(panel.window?.contentView).hostFormItems.compactMap { $0 as? NSTextField }
+        #expect(!fields.contains { ($0.stringValue + ($0.toolTip ?? "")).contains("private.example.test") })
+    }
+
+    @Test func sharingPresetsOnlyEditDraftAndRespectFileMode() throws {
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SettingsStore(file: root.appendingPathComponent("settings.json"))
+        var settings = try ClientSettings.defaults()
+        settings.server = .init(idServer: "private.example.test", relayServer: "",
+                                publicKey: Data(1...32).base64EncodedString())
+        try store.save(settings)
+        let vault = HostStore(store: store, secrets: MemorySecrets())
+        let host = HostCoordinator(storage: vault, environment: HostEnvironment(
+            displays: { [] }, screenAccess: { false }, inputAccess: { false }, accessibilityTrust: { false },
+            requestPostAccess: { Issue.record("Unexpected input request"); return false },
+            requestScreenAccess: { Issue.record("Unexpected screen request"); return false },
+            authenticate: { Issue.record("Unexpected owner verification") }))
+        let panel = try HostWindowController(host: host, login: NoLogin())
+        defer { panel.close() }
+        let items = try #require(panel.window?.contentView).hostFormItems
+        let controls = items.compactMap { $0 as? NSSegmentedControl }
+        let preset = try #require(controls.first { $0.accessibilityIdentifier() == "host-sharing-preset" })
+        let method = try #require(controls.first { $0.accessibilityLabel() == "访问方式" })
+        let text = try #require(items.compactMap { $0 as? NSSwitch }.first { $0.accessibilityIdentifier() == "host-allow-text" })
+        let disclosure = try #require(items.compactMap { $0 as? NSButton }.first {
+            $0.accessibilityIdentifier() == "host-standby-settings"
+        })
+        let awake = try #require(items.compactMap { $0 as? NSSwitch }.first {
+            $0.accessibilityLabel() == "待机时防止自动睡眠"
+        })
+        func choose(_ control: NSSegmentedControl, _ index: Int) {
+            control.selectedSegment = index
+            _ = control.sendAction(control.action, to: control.target)
+        }
+        #expect(!preset.isEnabled && awake.isHiddenOrHasHiddenAncestor)
+        choose(preset, 2)
+        #expect(panel.currentOptions == HostOptions())
+        try panel.loadRecord(readIdentity: true)
+        #expect(preset.isEnabled && preset.selectedSegment == 0)
+        disclosure.performClick(nil)
+        #expect(!awake.isHiddenOrHasHiddenAncestor)
+        awake.state = .on
+        disclosure.performClick(nil)
+        #expect(awake.isHiddenOrHasHiddenAncestor)
+        for mode in [0, 1] {
+            choose(method, mode)
+            choose(preset, 1)
+            let office = panel.currentOptions
+            #expect(office.input && office.allowsClipboard && office.allowsFiles)
+            #expect(!office.allowsAutoClipboard && !office.allowsAudio)
+            choose(preset, 2)
+            let full = panel.currentOptions
+            #expect(full.input && full.allowsClipboard && full.allowsFiles && full.allowsAutoClipboard && full.allowsAudio)
+            #expect(full.exchange?.audio == (mode == 0) && full.exchange?.unattendedAudio == (mode == 1))
+            #expect(full.keepAwake && !full.resume && !panel.canStart)
+            text.state = .off
+            _ = text.sendAction(text.action, to: text.target)
+            #expect(preset.selectedSegment == -1 && !panel.currentOptions.allowsAutoClipboard)
+            choose(preset, 0)
+            #expect(!panel.currentOptions.input && panel.currentOptions.exchange?.requested == false)
+        }
+        choose(method, 2)
+        #expect(!preset.isEnabled && preset.isHiddenOrHasHiddenAncestor)
+        #expect(items.compactMap { $0 as? NSTextField }.contains {
+            $0.stringValue == "接收到此 Mac" && !$0.isHiddenOrHasHiddenAncestor
+        })
+        choose(preset, 2)
+        let files = panel.currentOptions
+        #expect(files.mode == .files && files.allowsFiles && !files.allowsDesktop && !files.input && !files.allowsAudio)
+        #expect(!files.allowsClipboard && !files.allowsAutoClipboard)
+        #expect(try vault.record(for: settings, interactive: false) == nil)
+        #expect(try store.load() == settings)
+        #expect(!host.enabled && !host.running)
     }
 
     @Test func incomingControlsMatchHostGrantAndAlwaysOfferAnExit() {
@@ -815,7 +896,10 @@ extension HostWindowTests {
             for control in actions {
                 let help = try #require(control.toolTip)
                 #expect(!help.isEmpty && control.accessibilityHelp() == help)
-                if control is NSSwitch { #expect(help.contains("建议")) }
+                if control is NSSwitch {
+                    #expect(control.accessibilityLabel()?.isEmpty == false)
+                    #expect(!help.contains("建议先关") && !help.contains("建议关闭"))
+                }
             }
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 window.appearance = NSAppearance(named: appearance)
@@ -827,7 +911,7 @@ extension HostWindowTests {
                     for bar in fixed {
                         #expect(view.bounds.contains(bar.frame) && !bar.frame.intersects(scroll.frame))
                     }
-                    for section in fixed + [form] {
+                    for section in fixed + [form] + form.subviews.compactMap({ $0 as? HostForm }) {
                         let elements = section.subviews.filter { !$0.isHidden && ($0 is NSControl || $0 is NSScrollView) }
                         for (index, item) in elements.enumerated() {
                             #expect(section.bounds.contains(item.frame))
