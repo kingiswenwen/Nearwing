@@ -2,7 +2,7 @@
 
 用一台 Mac 查看或操作另一台已获授权的 Mac。可以按地址直连，也可以通过自选的 RustDesk 服务器按设备 ID 连接。支持收藏设备、切换屏幕、收发文本、单文件传输和共享系统声音。
 
-**0.18.0 · 构建 69**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
+**0.18.0 · 构建 70**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
@@ -16,6 +16,8 @@
 1. 在 Apple Silicon Mac 上按[源码构建](#从源码构建)步骤生成本机安装包。使用已有构建时，先确认来源可信，并核对与该版本一起提供的 SHA-256 校验值。
 2. 如已运行旧版，先结束连接并正常退出。打开 DMG，将应用拖入「应用程序」文件夹。使用 ZIP 时先解压，再移动其中的应用。只保留一份正在使用的应用，避免把权限授予旧副本。
 3. 从「应用程序」打开邻翼远程。首次启动可以跳过引导，之后从「帮助 → 新手引导…」重新查看。每个主题都可手动勾选已核对的步骤，进度只记在本机。如果 macOS 拦截了来历不明的副本，请停止安装，改用自己构建的版本。
+
+从早期预览版迁移时，先关闭旧版登录项并退出。首次打开新版，请在「被控设置」核对设备 ID，读取失败时请勿重置身份。检查系统权限后，按需重新添加登录项。
 
 ### 自动更新
 
@@ -41,6 +43,16 @@
 3. 按 **⌘D** 查看本机性能。这里测量本机处理画面的耗时和内存，跨网延迟需要连接另一台 Mac 才能测量。
 
 ## 连接两台 Mac
+
+在「帮助 → 如何连接两台 Mac…」中选择设备 ID、按地址直连或设备配对，对照左右两台 Mac 的步骤操作。需要逐项核对时，可使用「新手引导…」。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/connection-dark.png">
+  <img alt="设备 ID 由共享屏幕的 Mac 告知查看画面的 Mac，两端分别打开被控设置和设备 ID 输入框" src="docs/images/connection.png" width="616">
+</picture>
+
+- 配置服务器后，「检查直连条件…」可查看本机和路由器的网络条件，无法确认另一台 Mac 是否在线。按地址直连可跳过此项。
+- 如果共享时看不到画面或无法操作，在共享屏幕的 Mac 上用「检查录屏与键鼠权限…」核对当前应用的位置和系统授权。
 
 | 使用场景 | 分享屏幕的 Mac | 查看画面的 Mac |
 | --- | --- | --- |
@@ -134,7 +146,7 @@ make check transport-test bridge-test package
 需要在应用名称中显示构建号时，显式使用 `make NEARWING_CHANNEL=development package`。开发包位于 `dist/`，与正式版使用同一套无角标图标。两种通道的归档文件名相同，请按输出目录区分。
 
 ```sh
-shasum -a 256 -c Nearwing-0.18.0-build69-macOS-arm64.zip.sha256
+shasum -a 256 -c Nearwing-0.18.0-build70-macOS-arm64.zip.sha256
 ```
 
 | 命令 | 用途 |
@@ -154,7 +166,7 @@ shasum -a 256 -c Nearwing-0.18.0-build69-macOS-arm64.zip.sha256
 2. 递增 `App/Info.plist` 的 `CFBundleVersion`，保留原应用名和标识。在发布机执行 `make package NEARWING_SIGN_IDENTITY="Developer ID Application: …"`。这种构建自动链接 Sparkle、嵌入更新公钥并启用签名清单。应用中不包含发布私钥。
 3. 按 [Apple 公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)提交已签名的 ZIP，通过后执行 `xcrun stapler staple dist/release/Nearwing.app`。使用 `python3 -B Tests/BundleArchive.py dist/release/Nearwing.app` 将带公证票据的应用重新归档。此时不要重新编译或签名应用。
 4. 执行 `make update-feed`。脚本会核验应用、签名、公证和 ZIP 一致性，在发布机上使用钥匙串签署并验证清单与安装包，生成 `dist/release/appcast.xml`。该命令不会上传文件。
-5. 将最终 ZIP、对应的 `.sha256` 和 `appcast.xml` 一起放在同一个 GitHub Release，标签格式为 `v<版本>-build<构建号>`，例如 `v0.18.0-build69`。确认附件和对应源代码齐全后再设为最新正式版。客户端通过 [GitHub 最新发布附件](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)读取清单。使用其他仓库发布时，需要同步调整发布者的固定更新地址。
+5. 将最终 ZIP、对应的 `.sha256` 和 `appcast.xml` 一起放在同一个 GitHub Release，标签格式为 `v<版本>-build<构建号>`，例如 `v0.18.0-build70`。确认附件和对应源代码齐全后再设为最新正式版。客户端通过 [GitHub 最新发布附件](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)读取清单。使用其他仓库发布时，需要同步调整发布者的固定更新地址。
 
 自动安装使用 [Sparkle 的后台更新机制](https://sparkle-project.org/documentation/customization/)，只接受绑定当前应用、具有有效签名且构建号更高的应用 ZIP。私测证书、临时密钥包和未公证的安装包都不能用于公开更新。
 

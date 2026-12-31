@@ -580,23 +580,27 @@ extension HostWindowTests {
         let status = try #require(base.hostFormItems.compactMap { $0 as? NSTextField }.first {
             $0.accessibilityIdentifier() == "current-process-permissions"
         })
-        #expect(status.stringValue.contains("辅助功能 已信任") && status.stringValue.contains("发送键鼠 未允许"))
+        #expect(status.stringValue.contains("辅助功能 已信任") && status.stringValue.contains("键鼠操作 未允许"))
         #expect(grants.requests == 0 && input.isEnabled)
-        #expect(status.stringValue.contains("录屏 预检未过"))
-        #expect(buttons.contains { $0.identifier?.rawValue == "permission-guide" && $0.isEnabled })
+        #expect(status.stringValue.contains("录屏 未通过"))
+        let guide = try #require(buttons.first { $0.identifier?.rawValue == "permission-guide" })
+        #expect(guide.isEnabled && guide.title == "系统权限…")
+        #expect(guide.toolTip?.contains("录屏与键鼠权限") == true)
         input.performClick(nil)
         #expect(grants.requests == 1 && input.title == "修复键鼠授权…")
         var opened = 0
         panel.openPermissionGuide = { opened += 1 }
         input.performClick(nil)
         #expect(grants.requests == 1 && opened == 1)
+        guide.performClick(nil)
+        #expect(grants.requests == 1 && opened == 2)
         screen.performClick(nil)
         #expect(grants.requests == 2 && !screen.isEnabled)
         grants.ax = false
         grants.post = true
         check.performClick(nil)
         #expect(!input.isEnabled && input.title == "已允许")
-        #expect(status.stringValue.contains("辅助功能 未信任") && status.stringValue.contains("发送键鼠 已允许"))
+        #expect(status.stringValue.contains("辅助功能 未信任") && status.stringValue.contains("键鼠操作 已允许"))
         grants.post = false
         panel.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
         #expect(input.isEnabled && input.title == "请求键鼠权限…")
@@ -630,14 +634,14 @@ extension HostWindowTests {
     @Test func permissionReadingsDistinguishRecordingPostingAndAX() {
         for mask in 0..<8 {
             let report = PermissionReport(recording: mask & 1 != 0, trusted: mask & 2 != 0, post: mask & 4 != 0)
-            #expect(report.summary.contains(report.recording ? "录屏 已允许" : "录屏 预检未过"))
+            #expect(report.summary.contains(report.recording ? "录屏 已允许" : "录屏 未通过"))
             #expect(report.summary.contains(report.trusted ? "辅助功能 已信任" : "辅助功能 未信任"))
-            #expect(report.summary.contains(report.post ? "发送键鼠 已允许" : "发送键鼠 未允许"))
+            #expect(report.summary.contains(report.post ? "键鼠操作 已允许" : "键鼠操作 未允许"))
             #expect(report.nextStep.contains("录屏") == !report.recording)
-            #expect(report.nextStep.contains("发送键鼠") == !report.post)
+            #expect(report.nextStep.contains("键鼠权限") == !report.post)
             #expect(report.nextStep.contains("检查通过") == (report.recording && report.post))
             if report.trusted && !report.post { #expect(report.explanation.contains("仍未允许")) }
-            if !report.trusted && report.post { #expect(report.explanation.contains("已获发送事件许可")) }
+            if !report.trusted && report.post { #expect(report.explanation.contains("已允许模拟点击和按键")) }
         }
     }
 
@@ -647,7 +651,7 @@ extension HostWindowTests {
         let app = home.appendingPathComponent("Downloads/Nearwing.app")
         #expect(RunningCopy.displayPath(app, home: home) == "~/Downloads/Nearwing.app")
         #expect(RunningCopy.displayPath(other, home: home) == other.path)
-        #expect(RunningCopy(url: app, otherCount: 1).guidance.contains("同标识"))
+        #expect(RunningCopy(url: app, otherCount: 1).guidance.contains("另有 1 个邻翼正在运行"))
         #expect(RunningCopy(url: app, otherCount: 0).guidance.contains("固定位置"))
         let extra = home.appendingPathComponent("Downloads/Nearwing 2.app")
         #expect(RunningCopy(url: extra, otherCount: 0).guidance.contains("勿删除"))
@@ -709,7 +713,7 @@ extension HostWindowTests {
         let guide = PermissionGuide(
             read: { PermissionReport(recording: fixture.recording, trusted: true, post: false) },
             locate: { RunningCopy(url: app, otherCount: 1) },
-            reveal: { fixture.seen.append($0) })
+            reveal: { fixture.seen.append($0) }, generalTrust: { true }, displays: { [] })
         defer { guide.close() }
         let window = try #require(guide.window)
         #expect(window.collectionBehavior.contains(.moveToActiveSpace) && !window.isVisible)
@@ -717,10 +721,13 @@ extension HostWindowTests {
         let labels = views.compactMap { $0 as? NSTextField }
         let buttons = views.compactMap { $0 as? NSButton }
         let status = try #require(labels.first { $0.accessibilityIdentifier() == "permission-guide-status" })
+        #expect(window.title.hasPrefix("检查录屏与键鼠权限"))
+        #expect(labels.contains { $0.stringValue == "当前运行的应用" })
         #expect(labels.contains { $0.stringValue == "~/Downloads/Nearwing 2.app" })
+        #expect(!labels.contains { $0.stringValue.contains("副本") })
         #expect(labels.contains { $0.stringValue.contains("输入监控") })
         #expect(labels.contains { $0.stringValue.contains("废纸篓") && $0.stringValue.contains("不要重置身份") })
-        #expect(status.stringValue.contains("录屏 预检未过"))
+        #expect(status.stringValue.contains("录屏 未通过"))
         fixture.recording = true
         let refresh = try #require(buttons.first { $0.accessibilityIdentifier() == "permission-guide-refresh" })
         refresh.performClick(nil)
@@ -747,16 +754,20 @@ extension HostWindowTests {
         #expect(PermissionReport(probeCode: 0) == nil)
         #expect(PermissionReport(probeCode: 72) == nil)
         let verifier = PermissionRecheck()
+        #expect(verifier.label.contains("当前应用"))
         verifier.compare(current: on, separate: off)
+        #expect(verifier.label.contains("结果不一致"))
         #expect(!verifier.permitsPost && !verifier.permitsScreen)
         #expect(verifier.conflicts == 7)
         verifier.compare(current: on, separate: nil)
+        #expect(verifier.label.contains("复查未完成"))
         #expect(!verifier.permitsPost && !verifier.permitsScreen)
         verifier.compare(current: off, separate: on)
         #expect(!verifier.permitsPost && !verifier.permitsScreen)
         verifier.compare(current: on, separate: PermissionReport(recording: true, trusted: false, post: true))
         #expect(verifier.permitsPost && verifier.permitsScreen && verifier.conflicts == 2)
         verifier.compare(current: on, separate: on)
+        #expect(verifier.label.contains("两次检查结果一致"))
         #expect(verifier.conflicts == 0)
         let env = HostEnvironment(screenAccess: { false }, inputAccess: { false }, accessibilityTrust: { false },
             recheck: verifier)
@@ -865,7 +876,7 @@ extension HostWindowTests {
         }, locate: { RunningCopy(url: URL(fileURLWithPath: "/test/Nearwing.app"), otherCount: 0) },
             openInput: { f.opened += 1; return false }, canRequest: { f.idle },
             requestPost: { f.sendCalls += 1; return true }, requestAX: { f.axCalls += 1 },
-            generalTrust: { true })
+            generalTrust: { true }, displays: { [] })
         defer { guide.close() }
         let views = try #require(guide.window?.contentView).hostFormItems
         let buttons = views.compactMap { $0 as? NSButton }
@@ -882,16 +893,16 @@ extension HostWindowTests {
         settings.performClick(nil)
         #expect(f.opened == 1 && help.stringValue.contains("隐私与安全性"))
         post.performClick(nil)
-        #expect(f.sendCalls == 1 && f.axCalls == 0 && status.stringValue.contains("发送键鼠 未允许"))
+        #expect(f.sendCalls == 1 && f.axCalls == 0 && status.stringValue.contains("键鼠操作 未允许"))
         ax.performClick(nil)
         #expect(f.sendCalls == 1 && f.axCalls == 1 && post.isEnabled)
         f.all = true
         guide.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
-        #expect(!ax.isEnabled && post.isEnabled && status.stringValue.contains("发送键鼠 未允许"))
+        #expect(!ax.isEnabled && post.isEnabled && status.stringValue.contains("键鼠操作 未允许"))
         f.all = false
         f.post = true
         guide.recheck()
-        #expect(!post.isEnabled && !ax.isEnabled && status.stringValue.contains("发送键鼠 已允许"))
+        #expect(!post.isEnabled && !ax.isEnabled && status.stringValue.contains("键鼠操作 已允许"))
         f.post = false
         f.conflicts = 4
         guide.recheck()

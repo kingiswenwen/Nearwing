@@ -122,7 +122,7 @@ import AppKit
         WorkspaceStyle.help(preferences, "管理服务器、画质和访问权限。保存后生效。")
         WorkspaceStyle.help(guide, "分三步了解如何连接两台 Mac。")
         help.setAccessibilityLabel("使用帮助")
-        WorkspaceStyle.help(help, "查看按地址和设备 ID 连接两台 Mac 的步骤。")
+        WorkspaceStyle.help(help, "对照两台 Mac 的操作步骤，按设备 ID 或地址连接，也可以配对常用设备。")
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }

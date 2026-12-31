@@ -31,6 +31,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     var openHost: (() -> Void)?
     var openGuide: (() -> Void)?
     var openPeer: (() -> Void)?
+    var openPeerForSharing: (() -> Void)?
     var stopHost: (() -> Void)?
     var disconnectHost: (() -> Void)?
     var observeHost: (() -> MemoryReading)?
@@ -1330,27 +1331,21 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     static func connectionHelp() -> WorkspaceAlert {
         let alert = WorkspaceStyle.alert("questionmark.circle")
-        alert.messageText = "连接两台 Mac"
-        alert.informativeText = "先选一种连接方式。共享端能随时断开，控制端可按 ⌃⌥Esc 暂停键鼠。"
-        alert.accessoryView = DialogSections([
-            ("link", "按地址连接  ⌘J",
-             "同一局域网或虚拟网络下，对方选「允许连接本机」，用独立密码开启直连。粘贴对方的连接信息，核对校验码后再输入密码。"),
-            ("desktopcomputer", "使用设备 ID  ⌘K",
-             "两端使用相同的服务器和公钥。对方在「被控设置」选屏并开启被控，你输入对方的 ID。首次建议选「仅查看」。"),
-            ("checkmark.shield", "配对常用设备",
-             "对方先设好无人值守密码。按 ⌘N 收藏设备，在「管理」中显示配对公钥。两端核对指纹后，由对方添加信任。")
-        ])
-        WorkspaceStyle.help(alert.addButton(withTitle: "完成"), "关闭帮助，回到原来的窗口。")
-        WorkspaceStyle.help(alert.addButton(withTitle: "按地址连接"), "直接填写对方的地址、端口和校验码，不需要 ID 服务器。")
-        WorkspaceStyle.help(alert.addButton(withTitle: "被控设置"), "决定谁可以访问这台 Mac。首次建议选每次询问。")
+        alert.messageText = "如何连接两台 Mac"
+        alert.accessoryView = ConnectionHelp(in: alert)
         return alert
     }
 
     @objc func showHelp() {
-        switch Self.connectionHelp().runModal() {
-        case .alertSecondButtonReturn: openPeer?()
-        case .alertThirdButtonReturn: showHost()
-        default: break
+        let prompt = Self.connectionHelp()
+        let result = prompt.runModal()
+        switch (prompt.accessoryView as? ConnectionHelp)?.destination(for: result) {
+        case .host: showHost()
+        case .connect: navigateFromGuide(.connect)
+        case .direct: showDirect()
+        case .shareByAddress: openPeerForSharing?()
+        case .devices: showDevices()
+        case nil: break
         }
     }
 

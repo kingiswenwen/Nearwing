@@ -259,8 +259,8 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             methodPreview.note(item.1, 98, y + 16, 278)
         }
 
-        form.section("系统权限", "lock.shield", 24, 347, 145)
-        let guide = NSButton(title: "权限与副本…", target: self, action: #selector(showPermissionGuide))
+        form.section("录屏与键鼠", "lock.shield", 24, 347, 145)
+        let guide = NSButton(title: "系统权限…", target: self, action: #selector(showPermissionGuide))
         guide.controlSize = .small
         guide.identifier = .init("permission-guide")
         guide.setAccessibilityIdentifier("permission-guide")
@@ -452,7 +452,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
                               "只允许一次传一个文件，无需开放屏幕和键鼠。"].enumerated() {
             method.setToolTip(text, forSegment: index)
         }
-        WorkspaceStyle.help(guide, "查清是哪个应用副本在运行，核对系统授权或临时选一块屏幕。不会自动开始共享。")
+        WorkspaceStyle.help(guide, "检查录屏与键鼠权限，核对当前运行的应用位置。也可临时选择一块屏幕，不会自动开始共享。")
         WorkspaceStyle.help(resolution, "推荐「自动」，跟随画质选择。卡顿时可降到 720p，原始像素更清楚但需要更多带宽。")
         WorkspaceStyle.help(input, "需有系统授权并允许本次控制，对方才能移动鼠标和打字。关闭键鼠也会关闭文本收发。")
         WorkspaceStyle.help(exchangeText, "需允许键鼠且双方开启文本。已配对设备可直接收发，其余每次需在本机验证。关闭后也会停止自动同步。")
@@ -746,13 +746,13 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         } else if picked != nil && auto && !temporary {
             detail.stringValue = "应用内选屏仅限「每次询问」。请先取消选屏，申请录屏许可或改用「系统选屏」。"
         } else if picked != nil && !manualScreen {
-            detail.stringValue = "选屏已失效或屏幕发生变化。请在「权限与副本」取消后重新选屏。"
+            detail.stringValue = "选屏已失效或屏幕发生变化。请在「系统权限」取消后重新选屏。"
         } else if !screenOK && !manualScreen {
             detail.stringValue = auto
-                ? "可申请录屏权限并记住所选屏幕，或在「权限与副本」用「系统选屏」开启本次无人值守。"
-                : "在「权限与副本」点击显示器验证录屏，或用「系统选屏」。仅收发文件无需录屏。"
+                ? "可申请录屏权限并记住所选屏幕，或在「系统权限」用「系统选屏」开启本次无人值守。"
+                : "在「系统权限」点击显示器验证录屏，或用「系统选屏」。仅收发文件无需录屏。"
         } else if options.input && !keysOK {
-            detail.stringValue = "当前副本无法发送键鼠。请在「权限与副本」核对授权，也可关闭键鼠后仅查看。"
+            detail.stringValue = "这台 Mac 尚未允许键鼠操作。请在「系统权限」核对授权，也可关闭键鼠后仅查看。"
         } else if temporary {
             detail.stringValue = "本次待机尝试复用系统选屏，整屏内容均可能可见。停止、休眠、退出或系统拒绝时结束。"
         } else if picked != nil {
@@ -838,12 +838,12 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         if picked != nil { recording.title = "已选单屏" }
         recording.isEnabled = canRead && !screenOK && !manualScreen && !choosing && picked == nil
             && host.environment.recheck?.screen.result != .checking
-        WorkspaceStyle.help(recording, requestedScreen ? "前往权限与副本，查询可共享显示器（⌥⌘S）。"
+        WorkspaceStyle.help(recording, requestedScreen ? "打开「系统权限」，查询可共享的显示器（⌥⌘S）。"
             : "共享桌面才需要录屏权限。点这里向 macOS 申请（⌥⌘S）。允许后仍要你开启被控。")
         accessibility.title = keysOK ? "已允许" : (requestedInput ? "修复键鼠授权…" : "请求键鼠权限…")
         accessibility.isEnabled = canRead && !keysOK
-        WorkspaceStyle.help(accessibility, requestedInput ? "打开权限与副本，分别核对发送事件和辅助功能（⌥⌘K）。"
-            : "仅查看时无需开启。需要对方操作时再申请发送键鼠事件（⌥⌘K），不会申请输入监控。")
+        WorkspaceStyle.help(accessibility, requestedInput ? "打开「系统权限」，分别核对键鼠操作和辅助功能（⌥⌘K）。"
+            : "仅查看时无需开启。需要对方操作时再申请键鼠权限（⌥⌘K），不会申请输入监控。")
         permissionStatus.stringValue = report?.summary ?? ""
         permissionStatus.toolTip = report?.explanation
         permissionStatus.setAccessibilityHelp(report?.explanation)
@@ -854,12 +854,12 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
                 ? "系统已列出显示器，仅限一次手动确认。" : "已选单屏，仅限本次手动确认。"
             }
             if audit.running { permissionHint.stringValue = "正在复核系统权限…" }
-            else if audit.conflicts != 0 { permissionHint.stringValue = "两次读数不同，请打开「权限与副本」核对。" }
+            else if audit.conflicts != 0 { permissionHint.stringValue = "两次检查结果不同，请打开「系统权限」核对。" }
             else if audit.unavailable { permissionHint.stringValue = "未完成独立复查，请按 ⌘R 重试。" }
         }
         WorkspaceStyle.help(recheck, "重新读取当前版本的系统权限，不会申请授权。更改系统设置后请按 ⌘R 复查。"
             + (host.environment.recheck?.label ?? ""))
-        permissionHint.toolTip = "系统授权与这里不一致时，点「权限与副本」核对当前路径。"
+        permissionHint.toolTip = "系统设置与这里不一致时，点「系统权限」核对当前运行的应用位置。"
         recording.setAccessibilityLabel("屏幕录制，" + (onlyFiles ? "无需授权" : recording.title))
         accessibility.setAccessibilityLabel("键鼠控制，" + (onlyFiles ? "无需授权" : accessibility.title))
         if host.testingID { permissionHint.stringValue = "测试图不需要录屏或键鼠权限。" }

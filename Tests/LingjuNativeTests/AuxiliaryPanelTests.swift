@@ -11,6 +11,10 @@ struct AuxiliaryPanelTests {
         defer { panel.close() }
         let window = try #require(panel.window)
         let root = try #require(window.contentView)
+        #expect(window.title.hasPrefix("检查直连条件"))
+        let labels = root.subviews.compactMap { $0 as? NSTextField }
+        #expect(labels.contains { $0.stringValue.contains("不会连接对方") })
+        #expect(labels.contains { $0.stringValue.contains("画面 → 会话诊断") })
         let header = try #require(root.subviews.compactMap { $0 as? DialogIcon }.first)
         let field = try #require(root.subviews.compactMap { $0 as? NSTextField }.first {
             $0.accessibilityIdentifier() == "network-result"
@@ -35,6 +39,7 @@ struct AuxiliaryPanelTests {
             #expect(root.bounds.contains(field.frame) && !field.frame.intersects(retry.frame))
             panel.start(configured: false) { Issue.record("Unexpected check while offline"); return "" }
             #expect(!retry.isEnabled && window.frame == compact && !window.isVisible)
+            #expect(panel.result.contains("按地址连接可跳过"))
             #expect(root.bounds.maxY - header.frame.maxY == topInset)
         }
     }

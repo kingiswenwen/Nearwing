@@ -39,6 +39,7 @@ final class HostShell: NSObject {
         home.openHost = { [weak self] in self?.open() }
         home.openFileRequest = { [weak self] in self?.showFileRequest() }
         home.openPeer = { [weak self] in self?.openDirect() }
+        home.openPeerForSharing = { [weak self] in self?.presentDirectWindow(forSharing: true) }
         home.stopHost = { [weak self] in self?.stop() }
         home.disconnectHost = { [weak self] in self?.disconnect() }
         home.onSettingsSaved = { [weak self] in self?.settingsChanged() }
@@ -151,7 +152,9 @@ final class HostShell: NSObject {
         refresh()
     }
 
-    @objc func openDirect() {
+    @objc func openDirect() { presentDirectWindow(forSharing: false) }
+
+    private func presentDirectWindow(forSharing: Bool) {
         do {
             if let peerWindow {
                 peerWindow.refresh()
@@ -160,6 +163,8 @@ final class HostShell: NSObject {
                 return
             }
             let panel = try PeerWindowController(host: host)
+            // Changing direction clears passwords. Only choose a side in a new form.
+            if forSharing && !panel.hosting && !host.busy { panel.selectHost(true) }
             panel.connect = { [weak self] request, settings in
                 guard let home = self?.home else { throw ViewerError.unavailable }
                 try home.startPeer(request: request, settings: settings)

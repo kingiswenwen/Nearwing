@@ -82,7 +82,7 @@ enum NetworkCheck {
     static func summary() -> String {
         guard let store = SCDynamicStoreCreate(nil, "Nearwing" as CFString, nil, nil),
             let services = SCDynamicStoreCopyMultiple(store, nil, ["State:/Network/Service/[^/]+/IPv4"] as CFArray)
-                as? [String: [String: Any]] else { return "无法读取当前网络服务。" }
+                as? [String: [String: Any]] else { return "无法读取本机网络。请检查 Wi-Fi 或网线连接后重试。" }
         let v6 = PeerEndpoint.interfaces(.ipv6).filter { !$0.virtual && $0.publicIPv6 }
         var reports = [String]()
         for service in services.values {
@@ -91,12 +91,12 @@ enum NetworkCheck {
                 let local = (service["Addresses"] as? [String])?.first,
                 let iface = PeerEndpoint.interfaces(.ipv4).first(where: { $0.name == name && $0.address == local && !$0.virtual }),
                 let scope = iface.scope, if_nametoindex(name) != 0 else { continue }
-            let igd = gatewayResponds(local: local, router: router) ? "有响应" : "未收到响应"
+            let igd = gatewayResponds(local: local, router: router) ? "已回应" : "未回应"
             let address = wan(if_nametoindex(name))
             let count = v6.filter { $0.name == name }.count
-            reports.append("\(name) · 本机 IPv4 \(scope.rawValue) · 可用全球 IPv6 \(count) 个\n网关 UPnP \(igd) · 系统返回的 WAN IPv4 \(address)")
+            reports.append("\(name) · 本机 IPv4（\(scope.rawValue)） · 公网 IPv6 地址 \(count) 个\n路由器\(igd) UPnP 查询 · 系统报告的外网 IPv4（\(address)）")
             if reports.count == 2 { break }
         }
-        return reports.isEmpty ? "未找到带网关的物理内网接口。" : reports.sorted().joined(separator: "\n\n")
+        return reports.isEmpty ? "未找到可检查的内网连接。请确认这台 Mac 已通过 Wi-Fi 或网线接入路由器。" : reports.sorted().joined(separator: "\n\n")
     }
 }

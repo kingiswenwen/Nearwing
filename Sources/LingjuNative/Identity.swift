@@ -37,7 +37,7 @@ enum Identity {
 
     @MainActor static let menuIcon = template("Nearwing-Status", height: 18)
 
-    @MainActor static func showAbout() {
+    @MainActor static func aboutCredits() -> NSAttributedString {
         let copy = NSMutableAttributedString(
             string: slogan + "\n",
             attributes: [
@@ -49,11 +49,24 @@ enum Identity {
                 attributes: [
                     .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor,
                 ]))
+        let repository = URL(string: "https://github.com/kingiswenwen/Nearwing")!
+        for (label, path) in [("源代码", ""), ("AGPL-3.0 许可", "blob/main/LICENSE"),
+                              ("第三方声明", "blob/main/THIRD_PARTY_NOTICES.md")] {
+            copy.append(NSAttributedString(string: path.isEmpty ? "\n" : "    "))
+            let url = path.isEmpty ? repository : repository.appendingPathComponent(path)
+            copy.append(NSAttributedString(string: label, attributes: [
+                .font: NSFont.systemFont(ofSize: 12), .link: url, .foregroundColor: NSColor.linkColor,
+            ]))
+        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineSpacing = 4
         copy.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: copy.length))
-        var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: name, .credits: copy]
+        return copy
+    }
+
+    @MainActor static func showAbout() {
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: name, .credits: aboutCredits()]
         if let appIcon { options[.applicationIcon] = appIcon }
         if Bundle.main.object(forInfoDictionaryKey: "NearwingDevelopment") as? Bool != true {
             options[.version] = ""

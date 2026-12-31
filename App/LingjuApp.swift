@@ -129,16 +129,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         window.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         menu.addItem(withTitle: window.title, action: nil, keyEquivalent: "").submenu = window
         let help = NSMenu(title: "帮助")
-        help.addItem(withTitle: "新手引导…", action: #selector(showGuide), keyEquivalent: "").target = self
-        help.addItem(withTitle: "如何连接两台 Mac", action: #selector(showHelp), keyEquivalent: "?").target = self
-        help.addItem(withTitle: "网络检查…", action: #selector(checkNetwork), keyEquivalent: "").target = self
-        help.addItem(withTitle: "权限与副本…", action: #selector(permissionGuide), keyEquivalent: "").target = self
-        help.addItem(withTitle: "从预览版升级…", action: #selector(upgradeHelp), keyEquivalent: "").target = self
+        func topic(_ title: String, _ symbol: String, _ action: Selector, key: String = "") {
+            let item = help.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.target = self
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
+        topic("如何连接两台 Mac…", "desktopcomputer", #selector(showHelp), key: "?")
+        topic("新手引导…", "list.bullet.clipboard", #selector(showGuide))
         help.addItem(.separator())
-        help.addItem(withTitle: "源代码与许可…", action: #selector(showSource), keyEquivalent: "").target = self
+        topic("检查直连条件…", "network", #selector(checkNetwork))
+        topic("检查录屏与键鼠权限…", "lock.shield", #selector(permissionGuide))
         menu.addItem(withTitle: help.title, action: nil, keyEquivalent: "").submenu = help
         let descriptions: [String: String] = [
-            "关于" + Identity.name: "查看当前版本和构建号。",
+            "关于" + Identity.name: "查看当前版本、源代码和许可。",
             "设置…": "管理服务器、画质和你向对方请求的权限，保存后生效。",
             "隐藏" + Identity.chinese: "收起窗口。若已开启被控，仍可能收到请求。",
             "退出" + Identity.chinese: "结束所有连接并停止被控，退出应用。",
@@ -160,11 +163,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             "导入服务器文件…": "预览服务器配置，核对后再保存。",
             "粘贴配置码…": "从剪贴板读取配置码。先确认来源可信。",
             "新手引导…": "分步学习如何连接、配对和共享，不会更改设置。",
-            "如何连接两台 Mac": "查看按地址和设备 ID 连接的步骤。",
-            "网络检查…": "查看本机的网络条件，帮助判断连接问题。",
-            "权限与副本…": "核对正在运行的应用副本及系统授权。",
-            "从预览版升级…": "了解如何沿用原有身份、收藏和登录项。",
-            "源代码与许可…": "查看开源项目地址和使用许可。",
+            "如何连接两台 Mac…": "对照两台 Mac 的操作步骤，按设备 ID 或地址连接，也可以配对常用设备。",
+            "检查直连条件…": "查看这台 Mac 和路由器的网络条件，无法判断对方是否在线。",
+            "检查录屏与键鼠权限…": "如果共享时看不到画面或无法操作，检查系统是否已授权给当前打开的应用。",
             "关闭": "关闭当前窗口。关闭主窗口不会停止已开启的被控。",
             "最小化": "将这个窗口收进程序坞。",
             "撤销": "撤回上一步编辑。", "重做": "重新执行刚才撤销的编辑。",
@@ -235,19 +236,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         tour.showWindow(nil)
     }
 
-    @objc private func showSource() {
-        let address = "https://github.com/kingiswenwen/Nearwing"
-        let alert = WorkspaceStyle.alert("chevron.left.forwardslash.chevron.right")
-        alert.messageText = "源代码与许可"
-        alert.informativeText = "邻翼远程采用 GNU AGPL 第 3 版。可在项目仓库查看源码、构建方法和第三方许可。请仅用于自己或已获授权的设备。\n\n" + address
-        WorkspaceStyle.help(alert.addButton(withTitle: "关闭"), "回到应用，不打开网页。")
-        WorkspaceStyle.help(alert.addButton(withTitle: "复制仓库地址"), "把公开的 GitHub 仓库地址复制到剪贴板。")
-        if alert.runModal() == .alertSecondButtonReturn {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(address, forType: .string)
-        }
-    }
-
     @objc private func checkNetwork() {
         let panel = networkCheck ?? NetworkCheckPanel()
         networkCheck = panel
@@ -263,25 +251,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     @objc private func permissionGuide() { sharing?.showPermissionGuide() }
-
-    @objc private func upgradeHelp() {
-        let alert = WorkspaceStyle.alert("arrow.right.arrow.left")
-        alert.messageText = "迁移到邻翼远程"
-        alert.informativeText = "先关闭旧版的登录项并退出旧版。新版会保留这台 Mac 上的设置和收藏。"
-        alert.accessoryView = DialogSections([
-            ("person.crop.circle", "核对设备身份", "在「被控设置」中读取身份，核对原设备 ID。确认应用后再批准读取钥匙串。读取失败时请勿重置身份。"),
-            ("lock.shield", "复查系统权限", "如需共享桌面或允许键鼠控制，请核对新版的屏幕录制和键鼠权限。"),
-            ("clock", "按需恢复待机", "移除旧版登录项后，在新版「被控设置」里添加。恢复待机需另行确认，首次登录前无法接管。")
-        ])
-        WorkspaceStyle.help(alert.addButton(withTitle: "关闭"), "关闭说明，不修改设置。")
-        WorkspaceStyle.help(alert.addButton(withTitle: "检查登录项…"), "打开系统登录项设置，检查是否仍有旧版。")
-        WorkspaceStyle.help(alert.addButton(withTitle: "被控设置…"), "在本机查看共享方式与权限，不会自动开启共享。")
-        switch alert.runModal() {
-        case .alertSecondButtonReturn: MacLoginItem().manage()
-        case .alertThirdButtonReturn: openHost()
-        default: break
-        }
-    }
 
     @objc private func showAbout() { Identity.showAbout() }
     @objc private func showHelp() { home?.showHelp() }

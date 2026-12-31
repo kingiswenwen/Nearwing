@@ -117,11 +117,11 @@ final class PermissionRecheck {
     }
 
     var label: String {
-        if running { return "正在用同一副本复核…" }
-        guard let checkedAt else { return "按 ⌘R 复核当前进程与同一副本的新进程。" }
+        if running { return "正在核对当前应用的权限…" }
+        guard let checkedAt else { return "按 ⌘R 重新检查当前应用的权限。" }
         let time = checkedAt.formatted(date: .omitted, time: .standard)
-        if unavailable { return "复核未完成 · \(time)　请重试，不会因此新增授权。" }
-        if conflicts != 0 { return "读数不一致 · \(time)　请退出其他副本并重开当前版本。" }
-        return "两次系统查询一致 · \(time)　以本次运行的系统读数为准。"
+        if unavailable { return "复查未完成 · \(time)　按 ⌘R 重试，不会申请权限。" }
+        if conflicts != 0 { return "结果不一致 · \(time)　请退出邻翼，再从原位置打开。" }
+        return "两次检查结果一致 · \(time)"
     }
 }

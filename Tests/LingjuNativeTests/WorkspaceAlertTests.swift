@@ -72,11 +72,54 @@ struct WorkspaceAlertTests {
             #expect(prompt.window.accessibilityCancelButton() as? NSButton === cancel)
             #expect(prompt.buttons == [discard, cancel])
         }
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func connectionHelpKeepsBothMacsAndTheirActionsTogether(appearance: NSAppearance.Name) throws {
+        _ = NSApplication.shared
         let help = HomeWindowController.connectionHelp()
         defer { help.window.close() }
+        help.window.appearance = NSAppearance(named: appearance)
         help.layout()
-        #expect(help.window.frame.height <= 480 && help.buttons.count == 3)
-        #expect(help.accessoryView is DialogSections)
+        let view = try #require(help.accessoryView as? ConnectionHelp)
+        let tabs = try #require(view.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        let routes: [(ConnectionHelp.Destination, ConnectionHelp.Destination)] = [
+            (.host, .connect), (.shareByAddress, .direct), (.host, .devices),
+        ]
+        #expect(tabs.segmentCount == routes.count && tabs.selectedSegment == 0)
+        for index in [0, 1, 2, 0] {
+            tabs.selectedSegment = index
+            #expect(tabs.sendAction(tabs.action, to: tabs.target))
+            let (left, right) = routes[index]
+            #expect(help.window.frame.width <= 804 && help.window.frame.height <= 480)
+            #expect(help.buttons.map(\.title) == ["完成", right.title, left.title])
+            #expect(help.window.defaultButtonCell === help.buttons.first?.cell)
+            #expect(help.window.accessibilityCancelButton() as? NSButton === help.buttons.first)
+            #expect(view.destination(for: .alertFirstButtonReturn) == nil)
+            #expect(view.destination(for: .cancel) == nil)
+            #expect(view.destination(for: .alertSecondButtonReturn) == right)
+            #expect(view.destination(for: .alertThirdButtonReturn) == left)
+            for field in view.subviews.compactMap({ $0 as? NSTextField }) {
+                let space = NSRect(x: 0, y: 0, width: field.frame.width, height: 1000)
+                let size = try #require(field.cell?.cellSize(forBounds: space))
+                #expect(size.height <= field.frame.height && size.width <= field.frame.width)
+            }
+            for (position, button) in help.buttons.enumerated() {
+                #expect(button.frame.width >= button.intrinsicContentSize.width)
+                #expect(!help.buttons.prefix(position).contains { $0.frame.intersects(button.frame) })
+                #expect(button.toolTip != nil)
+            }
+        }
+    }
+
+    @Test func aboutCreditsLinkToSourceAndLicenses() {
+        let credits = Identity.aboutCredits()
+        var links: [String] = []
+        credits.enumerateAttribute(.link, in: NSRange(location: 0, length: credits.length)) { value, _, _ in
+            if let url = value as? URL { links.append(url.absoluteString) }
+        }
+        let repository = "https://github.com/kingiswenwen/Nearwing"
+        #expect(links == [repository, repository + "/blob/main/LICENSE", repository + "/blob/main/THIRD_PARTY_NOTICES.md"])
     }
 
     @Test func sheetKeepsItsTargetAliveAndOnlyRepliesOnce() async throws {

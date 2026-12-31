@@ -20,7 +20,7 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
             styleMask: [.titled, .closable], backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
         panel.backgroundColor = WorkspaceStyle.canvas
-        panel.title = "网络检查 · " + Identity.buildLabel
+        panel.title = "检查直连条件 · " + Identity.buildLabel
         panel.collectionBehavior.insert(.moveToActiveSpace)
         panel.setAccessibilityIdentifier("network-check")
         super.init(window: panel)
@@ -29,9 +29,9 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
         guard let base = panel.contentView else { return }
         let icon = DialogIcon(symbol: "network")
         icon.setFrameOrigin(NSPoint(x: 24, y: 220))
-        let heading = WorkspaceStyle.text("本机直连条件", 19, .semibold)
+        let heading = WorkspaceStyle.text("这台 Mac 的网络", 19, .semibold)
         heading.frame = NSRect(x: 76, y: 240, width: 436, height: 26)
-        let detail = WorkspaceStyle.text("只读取本机网络并查询网关，不更改路由器或端口设置。", 13, .regular, .secondaryLabelColor)
+        let detail = WorkspaceStyle.text("只查本机地址和路由器响应，不会连接对方或更改网络设置。", 13, .regular, .secondaryLabelColor)
         detail.frame = NSRect(x: 76, y: 215, width: 436, height: 21)
         let group = WorkspaceStyle.card()
         group.frame = NSRect(x: 24, y: 124, width: 488, height: 76)
@@ -46,10 +46,10 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
         summary.autoresizingMask = .height
         summary.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
         summary.isSelectable = true
-        summary.setAccessibilityLabel("网络检查结果")
+        summary.setAccessibilityLabel("直连条件检查结果")
         summary.setAccessibilityIdentifier("network-result")
         let note = NSTextField(wrappingLabelWithString:
-            "有公网地址或网关响应，也不能保证另一台 Mac 能连上。是否能直连，需要两台设备实际连接后确认。")
+            "直连时，两台 Mac 直接传输数据，无需服务器中转。\n能否直连取决于双方网络。连接后可在「画面 → 会话诊断」查看实际连接方式。")
         note.frame = NSRect(x: 26, y: 73, width: 484, height: 38)
         note.textColor = .secondaryLabelColor
         note.font = .systemFont(ofSize: 12)
@@ -67,7 +67,7 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
         retry.keyEquivalent = "\r"
         retry.keyEquivalentModifierMask = []
         retry.refusesFirstResponder = false
-        WorkspaceStyle.help(retry, "换了网络或想更新结果时按回车重新查询。需要已配置服务器，检查不会自动连接另一台 Mac。")
+        WorkspaceStyle.help(retry, "配置服务器后，按回车重新检查这台 Mac 的网络。不会连接另一台 Mac。")
         retry.isEnabled = false
         close.keyEquivalent = "\u{1b}"
         for view in [icon, heading, detail, group, caption, spinner, summary, note, divider, close, retry] as [NSView] {
@@ -95,15 +95,15 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
         guard task == nil else { return }
         retry.isEnabled = false
         guard configured else {
-            display("保持离线", "未配置服务器。请先在「设置 → 服务器」中保存配置，再重新检查。")
+            display("保持离线，尚未检查", "未配置服务器。请在「设置 → 服务器」保存后再试。按地址连接可跳过。")
             return
         }
-        display("正在检查", "正在查询网关和可用的 IPv6 地址，请稍候…")
+        display("正在检查", "正在查看本机网络地址，等待路由器回应…")
         spinner.startAnimation(nil)
         task = Task { [weak self] in
             let result = await Task.detached(priority: .utility, operation: read).value
             guard let self, !Task.isCancelled else { return }
-            self.display("检查结果", result)
+            self.display("本机检查结果", result)
             self.spinner.stopAnimation(nil)
             self.task = nil
             self.retry.isEnabled = self.onRecheck != nil
