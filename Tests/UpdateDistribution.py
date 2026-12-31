@@ -76,7 +76,7 @@ def prepare():
 
 
 def embed(app, test=False):
-    if app.name != "Nearwing.app" or app.parent.parent != Path(".build/verified") or app.resolve() != Path.cwd() / app:
+    if app.name != "NearWing.app" or app.parent.parent != Path(".build/verified") or app.resolve() != Path.cwd() / app:
         raise ValueError("Expected a fresh release staging directory")
     contents = app / "Contents"
     plist = contents / "Info.plist"
@@ -125,7 +125,7 @@ if __name__ == "__main__":
     elif len(sys.argv) == 3 and sys.argv[1] == "test-package":
         from BundleArchive import package
         candidate = Path(sys.argv[2])
-        if (candidate.parent.parent != Path(".build/verified") or candidate.name != "Nearwing.app"
+        if (candidate.parent.parent != Path(".build/verified") or candidate.name != "NearWing.app"
                 or candidate.resolve() != Path.cwd() / candidate):
             raise ValueError("Expected a disposable staged app")
         validate_settings(plistlib.loads((candidate / "Contents/Info.plist").read_bytes()))

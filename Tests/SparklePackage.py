@@ -74,7 +74,7 @@ def check_framework(root):
         if {p.relative_to(folder).as_posix() for p in folder.rglob("*")} != expected:
             raise ValueError("Unexpected Sparkle contents")
     subprocess.run(["codesign", "--verify", "--strict", "--deep", embedded], check=True)
-    team = signing_team(root / "MacOS/Nearwing")
+    team = signing_team(root / "MacOS/NearWing")
     if signing_team(root / "Helpers/lingju-transport") != team:
         raise ValueError("Mismatched transport signing identity")
     for name, (digest, executable) in original.items():

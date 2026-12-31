@@ -414,7 +414,7 @@ final class HostShell: NSObject {
         add("本机性能…", "waveform.path.ecg", #selector(performance), "查看内存和编解码性能。可以用生成的测试图离线测评。")
         menu.addItem(.separator())
         add("停止被控", "stop.circle", #selector(stop), "断开本机正在接收的访问并取消恢复待机。下次需要手动开启。")
-        add("退出\(Identity.chinese)", "power", #selector(quit), "结束所有连接并退出应用。")
+        add("退出 \(Identity.name)", "power", #selector(quit), "结束所有连接并退出应用。")
         item.menu = menu
     }
 

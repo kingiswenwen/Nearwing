@@ -1,8 +1,8 @@
-# 邻翼远程 Nearwing
+# 邻翼远程 NearWing
 
 用一台 Mac 查看或操作另一台已获授权的 Mac。可以按地址直连，也可以通过自选的 RustDesk 服务器按设备 ID 连接。支持收藏设备、切换屏幕、收发文本、单文件传输和共享系统声音。
 
-**0.18.0 · 构建 71**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
+**0.18.0 · 构建 72**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
@@ -15,7 +15,9 @@
 
 1. 在 Apple Silicon Mac 上按[源码构建](#从源码构建)步骤生成本机安装包。使用已有构建时，先确认来源可信，并核对与该版本一起提供的 SHA-256 校验值。
 2. 如已运行旧版，先结束连接并正常退出。打开 DMG，将应用拖入「应用程序」文件夹。使用 ZIP 时先解压，再移动其中的应用。只保留一份正在使用的应用，避免把权限授予旧副本。
-3. 从「应用程序」打开邻翼远程。首次启动时可以直接关闭「使用指南」。以后可从侧栏或「帮助」菜单打开，也可以按 **⌘?**。如果 macOS 拦截了来历不明的副本，请停止安装，改用自己构建的版本。
+3. 从「应用程序」打开 NearWing。可在「NearWing → 关于 NearWing」中核对版本和构建号。首次启动时可以直接关闭「使用指南」。以后可从侧栏或「帮助」菜单打开，也可以按 **⌘?**。如果 macOS 拦截了来历不明的副本，请停止安装，改用自己构建的版本。
+
+从文件名带构建号的旧版升级时，先核对新版签名、版本和配置。只移走已退出的旧应用，保留应用数据和钥匙串。如果 macOS 要求重新授权，请在系统设置中选择当前安装的 NearWing。
 
 从早期预览版迁移时，先关闭旧版登录项并退出。首次打开新版，请在「被控设置」核对设备 ID，读取失败时请勿重置身份。检查系统权限后，按需重新添加登录项。
 
@@ -25,7 +27,7 @@
 
 - 选择「设置 → 通用 → 自动更新」。开启后，在已配置 ID 服务器的情况下，应用首次启动检查更新，之后运行期间约每 6 小时检查一次。清空服务器配置或关闭开关会停止后续自动检查。未配置时保持后台离线。已经验证并准备安装的更新仍会在退出时安装。
 - 更新清单由软件发布者签名。邻翼在后台下载并验证新版本，正常退出时安装，下次打开使用新版。正在使用远程桌面、收发文件、开启被控或有未保存设置时，更新程序不会主动重启应用。一直保持运行的 Mac 需要等到方便时正常退出。macOS 如需授权，按系统提示确认。
-- 正式版也可以从「邻翼远程 → 检查更新…」主动检查。在更新提示中单独关闭自动下载后，邻翼只会检查和提醒。要恢复下载，可在「通用」关闭自动更新并保存，再开启并保存。临时签名的源码自编包和名称带构建号的私测包没有正式更新渠道，会保留更新偏好并在设置中说明原因。
+- 正式版也可以从「NearWing → 检查更新…」主动检查。在更新提示中单独关闭自动下载后，邻翼只会检查和提醒。要恢复下载，可在「通用」关闭自动更新并保存，再开启并保存。临时签名的源码自编包和私测包没有正式更新渠道，会保留更新偏好并在设置中说明原因。
 
 **全新安装默认离线，被控关闭。** 应用不预置服务器地址、设备身份或访问密码。清空服务器配置后，按 ID 连接会停用。手动直连和本机预览仍可使用。
 
@@ -136,12 +138,12 @@ make check transport-test bridge-test package
 
 首次构建需要联网获取固定版本的 RustDesk 源码、媒体库和 Cargo 依赖。构建脚本优先使用本机 CMake，缺少时用 Python 下载并校验固定版本。构建客户端无需部署服务器或开放端口。
 
-构建产物在 `dist/release/`，包括 `Nearwing.app`、arm64 ZIP 和对应的 `.sha256` 文件。应用图标不显示构建号。默认使用本机临时签名，打包不会安装应用、上传文件或完成公证。可在归档所在目录核对当前构建的校验值。
+构建产物在 `dist/release/`，包括 `NearWing.app`、`NearWing.zip` 和对应的 `.sha256` 文件。`make dmg` 还会生成 `NearWing.dmg` 和校验文件。默认使用本机临时签名，打包不会安装应用、上传文件或完成公证。可在归档所在目录核对当前构建的校验值。
 
-需要在应用名称中显示构建号时，显式使用 `make NEARWING_CHANNEL=development package`。开发包位于 `dist/`，与正式版使用同一套无角标图标。两种通道的归档文件名相同，请按输出目录区分。
+需要开发通道时，使用 `make NEARWING_CHANNEL=development package`。开发包位于 `dist/`。开发版和正式版使用相同的名称和图标，请按输出目录和签名区分。更新时按应用内的版本与构建号判断新旧。
 
 ```sh
-shasum -a 256 -c Nearwing-0.18.0-build71-macOS-arm64.zip.sha256
+shasum -a 256 -c NearWing.zip.sha256
 ```
 
 | 命令 | 用途 |
@@ -159,9 +161,9 @@ shasum -a 256 -c Nearwing-0.18.0-build71-macOS-arm64.zip.sha256
 
 1. 使用同一个 Developer ID Application 身份和同一对 Sparkle 发布密钥。首次在发布 Mac 执行 `make update-key`，由 Sparkle 在登录钥匙串中创建或查找专用密钥。安全备份私钥，切勿提交到仓库。后续构建仅查找已有公钥，独立构建机也可通过 `NEARWING_UPDATE_PUBLIC_KEY` 提供同一公钥。
 2. 递增 `App/Info.plist` 的 `CFBundleVersion`，保留原应用名和标识。在发布机执行 `make package NEARWING_SIGN_IDENTITY="Developer ID Application: …"`。这种构建自动链接 Sparkle、嵌入更新公钥并启用签名清单。应用中不包含发布私钥。
-3. 按 [Apple 公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)提交已签名的 ZIP，通过后执行 `xcrun stapler staple dist/release/Nearwing.app`。使用 `python3 -B Tests/BundleArchive.py dist/release/Nearwing.app` 将带公证票据的应用重新归档。此时不要重新编译或签名应用。
+3. 按 [Apple 公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)提交已签名的 ZIP，通过后执行 `xcrun stapler staple dist/release/NearWing.app`。使用 `python3 -B Tests/BundleArchive.py dist/release/NearWing.app` 将带公证票据的应用重新归档。此时不要重新编译或签名应用。
 4. 执行 `make update-feed`。脚本会核验应用、签名、公证和 ZIP 一致性，在发布机上使用钥匙串签署并验证清单与安装包，生成 `dist/release/appcast.xml`。该命令不会上传文件。
-5. 将最终 ZIP、对应的 `.sha256` 和 `appcast.xml` 一起放在同一个 GitHub Release，标签格式为 `v<版本>-build<构建号>`，例如 `v0.18.0-build71`。确认附件和对应源代码齐全后再设为最新正式版。客户端通过 [GitHub 最新发布附件](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)读取清单。使用其他仓库发布时，需要同步调整发布者的固定更新地址。
+5. 将最终 ZIP、对应的 `.sha256` 和 `appcast.xml` 一起放在同一个 GitHub Release，标签格式为 `v<版本>-build<构建号>`，例如 `v0.18.0-build72`。确认附件和对应源代码齐全后再设为最新正式版。客户端通过 [GitHub 最新发布附件](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)读取清单。使用其他仓库发布时，需要同步调整发布者的固定更新地址。
 
 自动安装使用 [Sparkle 的后台更新机制](https://sparkle-project.org/documentation/customization/)，只接受绑定当前应用、具有有效签名且构建号更高的应用 ZIP。私测证书、临时密钥包和未公证的安装包都不能用于公开更新。
 

@@ -284,7 +284,7 @@ struct HostKeychain: HostSecrets {
 
     func save(_ value: Data, key: String) throws {
         var all = query(key)
-        all[kSecAttrLabel as String] = key.hasPrefix("viewer-v1-") ? "Nearwing · 控制端配对" : "\(Identity.name) · 此 Mac 的被控身份"
+        all[kSecAttrLabel as String] = key.hasPrefix("viewer-v1-") ? "\(Identity.name) · 控制端配对" : "\(Identity.name) · 此 Mac 的被控身份"
         all[kSecValueData as String] = value
         all[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         let status = SecItemAdd(all as CFDictionary, nil)

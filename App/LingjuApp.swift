@@ -78,14 +78,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         let app = NSApplication.shared
         let menu = NSMenu()
         let application = NSMenu(title: Identity.name)
-        application.addItem(withTitle: "关于" + Identity.name, action: #selector(showAbout), keyEquivalent: "")
+        application.addItem(withTitle: "关于 " + Identity.name, action: #selector(showAbout), keyEquivalent: "")
             .target = self
         application.addItem(.separator())
         application.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",").target = self
         application.addItem(.separator())
-        application.addItem(withTitle: "隐藏\(Identity.chinese)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        application.addItem(withTitle: "隐藏 \(Identity.name)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         application.addItem(
-            withTitle: "退出\(Identity.chinese)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            withTitle: "退出 \(Identity.name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: application.title, action: nil, keyEquivalent: "").submenu = application
         let devices = NSMenu(title: "设备")
         devices.addItem(withTitle: "远程桌面", action: #selector(desktop), keyEquivalent: "1").target = self
@@ -140,10 +140,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         topic("检查录屏与键鼠权限…", "lock.shield", #selector(permissionGuide))
         menu.addItem(withTitle: help.title, action: nil, keyEquivalent: "").submenu = help
         let descriptions: [String: String] = [
-            "关于" + Identity.name: "查看当前版本、源代码和许可。",
+            "关于 " + Identity.name: "查看当前版本、源代码和许可。",
             "设置…": "管理服务器、画质和你向对方请求的权限，保存后生效。",
-            "隐藏" + Identity.chinese: "收起窗口。若已开启被控，仍可能收到请求。",
-            "退出" + Identity.chinese: "结束所有连接并停止被控，退出应用。",
+            "隐藏 " + Identity.name: "收起窗口。若已开启被控，仍可能收到请求。",
+            "退出 " + Identity.name: "结束所有连接并停止被控，退出应用。",
             "远程桌面": "连接另一台 Mac。首次建议只看画面。",
             "文件传输": "经双方同意后收发一个文件，不共享桌面。",
             "显示来访文件请求": "找回对方的请求窗口，再决定是否传文件。",

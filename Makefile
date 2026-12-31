@@ -63,8 +63,8 @@ memory: test release
 
 # Assemble outside dist. Publish a signed, verified build atomically so the
 # last working version is available throughout compilation and on failure.
-# All channels share the same artwork. Identify private builds by name
-# and bundle metadata, with signing and delivery kept separate.
+# All channels use the same installed name and icon. Keep output directories,
+# signed channel metadata, and signing requirements separate.
 NEARWING_PRIVATE_DEVELOPMENT ?= 0
 ifeq ($(NEARWING_PRIVATE_DEVELOPMENT),1)
 NEARWING_CHANNEL ?= development
@@ -75,14 +75,11 @@ ifneq ($(filter deliver,$(MAKECMDGOALS)),)
 NEARWING_CHANNEL ?= development
 endif
 NEARWING_CHANNEL ?= release
-BUILD_NUMBER := $(shell plutil -extract CFBundleVersion raw App/Info.plist)
-APP_VERSION := $(shell plutil -extract CFBundleShortVersionString raw App/Info.plist)
+APP_NAME := NearWing.app
 ifeq ($(NEARWING_CHANNEL),development)
-APP_NAME := Nearwing-B$(BUILD_NUMBER)-$(APP_VERSION).app
 APP_METADATA := .build/development/Info.plist
 DIST_ROOT := dist
 else ifeq ($(NEARWING_CHANNEL),release)
-APP_NAME := Nearwing.app
 APP_METADATA := App/Info.plist
 DIST_ROOT := dist/release
 else
@@ -109,7 +106,7 @@ else
 SIGN_NEARWING = codesign --force --sign "$(NEARWING_SIGN_IDENTITY)" --options runtime $(if $(filter -,$(NEARWING_SIGN_IDENTITY)),,--timestamp)
 endif
 # Developer ID releases carry the signed update channel. Ad hoc and
-# numbered private builds never poll a public feed. The integration target
+# private builds never poll a public feed. The integration target
 # uses a disposable verification key and cannot publish to dist.
 SPARKLE_DIR := .build/sparkle/2.11.2
 override ENABLE_UPDATER := 0
@@ -225,8 +222,8 @@ app: release transport .build/nearwing-icon.ready $(APP_METADATA)
 	xcrun swiftc -target $(shell uname -m)-apple-macosx$(MACOSX_DEPLOYMENT_TARGET) \
 		-swift-version 6 -warnings-as-errors -O -parse-as-library -I Core/include \
 		Sources/LingjuNative/*.swift App/LingjuApp.swift App/NearwingUpdater.swift $(UPDATE_FLAGS) $(ARCHIVE) $(MEDIA_LIBS) -lc++ \
-		-Xlinker -dead_strip -Xlinker -no_adhoc_codesign -o $(APP)/Contents/MacOS/Nearwing
-	xcrun strip -S $(APP)/Contents/MacOS/Nearwing
+		-Xlinker -dead_strip -Xlinker -no_adhoc_codesign -o $(APP)/Contents/MacOS/NearWing
+	xcrun strip -S $(APP)/Contents/MacOS/NearWing
 	plutil -lint $(APP_METADATA)
 	cp $(APP_METADATA) $(APP)/Contents/Info.plist
 	cp $(VPX_ROOT)/LICENSE $(APP)/Contents/Resources/LICENSE-libvpx
@@ -248,7 +245,7 @@ endif
 	$(SIGN_NEARWING) $(APP)
 endif
 	codesign --verify --deep --strict $(APP)
-	! strings $(APP)/Contents/MacOS/Nearwing | grep -Eiq 'rs-ny\.rustdesk\.com|stun:stun\.|\.nip\.io:|/Users/|_lj_fixture_'
+	! strings $(APP)/Contents/MacOS/NearWing | grep -Eiq 'rs-ny\.rustdesk\.com|stun:stun\.|\.nip\.io:|/Users/|_lj_fixture_'
 
 ifneq ($(UPDATE_TEST),)
 	python3 -B Tests/UpdateDistribution.py test-package $(APP)
@@ -273,7 +270,7 @@ deliver: package-test
 open-latest:
 	@target="$$(python3 -B Tests/Deliver.py latest)" && /usr/bin/open "$$target"
 
-# Installer tools stay in the build tree. Nearwing itself has no Python runtime.
+# Installer tools stay in the build tree. NearWing itself has no Python runtime.
 .build/dmg-env/.ready: App/dmg-requirements.txt
 	python3 -m venv .build/dmg-env
 	.build/dmg-env/bin/python3 -m pip --disable-pip-version-check install --require-hashes --only-binary=:all: -r $<

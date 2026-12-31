@@ -18,7 +18,7 @@ from SparklePackage import FRAMEWORK, LINKS, has_updates
 
 # A symlink and a regular file containing the same target bytes must never
 # compare equal. Only the canonical layout of the release framework is valid.
-APP_LINKS = {f"Nearwing.app/Contents/{name}": target.encode() for name, target in LINKS.items()}
+APP_LINKS = {f"NearWing.app/Contents/{name}": target.encode() for name, target in LINKS.items()}
 
 
 def link_record(name, data):
@@ -35,10 +35,10 @@ def validate_links(manifest, links, read_info):
     for path in links:
         if path.endswith("/Versions/Current"):
             continue
-        target = f"Nearwing.app/Contents/{FRAMEWORK}/Versions/B/{PurePosixPath(path).name}"
+        target = f"NearWing.app/Contents/{FRAMEWORK}/Versions/B/{PurePosixPath(path).name}"
         if target not in manifest and not any(file.startswith(target + "/") for file in manifest):
             raise ValueError("Missing Sparkle link destination")
-    metadata = "Nearwing.app/Contents/Info.plist"
+    metadata = "NearWing.app/Contents/Info.plist"
     if metadata not in manifest or not has_updates(plistlib.loads(read_info(metadata))):
         raise ValueError("Unexpected Sparkle links in offline application")
 
@@ -48,7 +48,7 @@ def file_record(data, mode):
 
 
 def valid_bundle_name(name):
-    return name == "Nearwing.app" or bool(re.fullmatch(
+    return name == "NearWing.app" or bool(re.fullmatch(
         r"Nearwing-B[1-9][0-9]*-[0-9]+[.][0-9]+[.][0-9]+[.]app", name))
 
 
@@ -131,12 +131,12 @@ def package(app):
     check_signature(app)
     verify(app)
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    version = release_tag(info)
-    for item in ("MacOS/Nearwing", "Helpers/lingju-transport"):
+    release_tag(info)
+    for item in ("MacOS/NearWing", "Helpers/lingju-transport"):
         arch = subprocess.check_output(["lipo", "-archs", str(app / "Contents" / item)], text=True).strip()
         if arch != "arm64":
             raise ValueError("Only Apple Silicon packages are supported")
-    final = app.parent / f"Nearwing-{version}-macOS-arm64.zip"
+    final = app.parent / "NearWing.zip"
     with tempfile.TemporaryDirectory(dir=".build") as scratch:
         candidate = Path(scratch) / final.name
         subprocess.run(["ditto", "-c", "-k", "--keepParent", "--norsrc",
@@ -149,11 +149,37 @@ def package(app):
             raise ValueError("Extracted package differs")
         check_signature(extracted)
         verify(extracted)
-        checksum = candidate.with_suffix(".zip.sha256")
-        checksum.write_text(f"{digest}  {final.name}\n", encoding="ascii")
-        os.replace(candidate, final)
-        os.replace(checksum, final.with_suffix(".zip.sha256"))
+        publish_archive(candidate, final, digest)
     print("Verified", final, digest)
+
+
+def publish_archive(candidate, final, digest):
+    """Replace only a matching output pair and restore it if the second write fails."""
+    if final.name not in ("NearWing.zip", "NearWing.dmg") or candidate.name != final.name:
+        raise ValueError("Unexpected installer name")
+    checksum = final.with_name(final.name + ".sha256")
+    pending = candidate.with_name(checksum.name)
+    pending.write_text(f"{digest}  {final.name}\n", encoding="ascii")
+    if os.path.lexists(final) or os.path.lexists(checksum):
+        for path in (final, checksum):
+            if path.is_symlink() or not path.is_file() or path.name not in os.listdir(path.parent):
+                raise ValueError("Unexpected or incomplete previous installer")
+        if checksum.read_text().split() != [hashlib.sha256(final.read_bytes()).hexdigest(), final.name]:
+            raise ValueError("Previous installer differs from its recorded checksum")
+        exchange(candidate, final)
+        try:
+            exchange(pending, checksum)
+        except BaseException:
+            exchange(candidate, final)
+            raise
+    else:
+        os.link(candidate, final)
+        try:
+            os.link(pending, checksum)
+        except BaseException:
+            if candidate.samefile(final):
+                final.unlink()
+            raise
 
 
 def exchange(left, right):
@@ -200,8 +226,16 @@ def validate_bundle(path):
     verify(path)
 
 
-def check_output_directory(target):
-    expected = Path("dist/release") if target.name == "Nearwing.app" else Path("dist")
+def bundle_info(app):
+    return plistlib.loads((app / "Contents/Info.plist").read_bytes())
+
+
+def check_output_directory(target, info):
+    # Both channels install under the same name. Bind their output roots
+    # to the signed channel marker, never to the spelling of the filename.
+    if target.name != "NearWing.app" or ("NearwingDevelopment" in info and info["NearwingDevelopment"] is not True):
+        raise ValueError("Unexpected application name or development marker")
+    expected = Path("dist") if info.get("NearwingDevelopment") else Path("dist/release")
     if target.parent != expected or Path("dist").is_symlink() or expected.is_symlink():
         raise ValueError("Unexpected output directory for this distribution channel")
 
@@ -209,11 +243,11 @@ def check_output_directory(target):
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "publish":
         source, target = Path(sys.argv[2]), Path(sys.argv[3])
-        check_output_directory(target)
+        check_output_directory(target, bundle_info(source))
         publish_checked(source, target, validate_bundle)
     elif len(sys.argv) == 2:
         target = Path(sys.argv[1])
-        check_output_directory(target)
+        check_output_directory(target, bundle_info(target))
         package(target)
     else:
         raise SystemExit("Expected a local bundle or publish <candidate> <target>")

@@ -62,7 +62,7 @@ struct RunningCopy {
     let url: URL
     let otherCount: Int
     var installedElsewhere = 0
-    var expectedName = "Nearwing.app"
+    var expectedName = Identity.expectedBundleName
 
     static func otherLocations(current: URL, registered: [URL]) -> Int {
         let me = current.standardizedFileURL.path
@@ -88,8 +88,7 @@ struct RunningCopy {
             NSWorkspace.shared.urlsForApplications(withBundleIdentifier: $0)
         } ?? []
         return Self(url: current.bundleURL, otherCount: peers.count,
-                    installedElsewhere: otherLocations(current: current.bundleURL, registered: registered),
-                    expectedName: Identity.expectedBundleName)
+                    installedElsewhere: otherLocations(current: current.bundleURL, registered: registered))
     }
 
     var guidance: String {
@@ -185,7 +184,7 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         self.reveal = reveal
         let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 760),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
-        panel.title = "检查录屏与键鼠权限 · " + Identity.buildLabel
+        panel.title = "检查录屏与键鼠权限 · " + Identity.name
         panel.collectionBehavior.insert(.moveToActiveSpace)
         panel.setAccessibilityIdentifier("permission-copy-guide")
         panel.isReleasedWhenClosed = false

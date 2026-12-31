@@ -9,8 +9,11 @@ import subprocess
 import sys
 import tempfile
 
-from BundleArchive import check_signature, release_tag, validate_bundle, verify_archive
+from BundleArchive import check_signature, publish_checked, release_tag, validate_bundle, verify_archive
 
+PRODUCT = "NearWing.app"
+ARCHIVE = "NearWing.zip"
+# Keep the exact historical patterns for migration and cleanup only.
 APP = re.compile(r"Nearwing-B([1-9]\d*)-(\d+\.\d+\.\d+)\.app")
 PACKAGE = re.compile(r"Nearwing-\d+\.\d+\.\d+-build([1-9]\d*)-"
                      r"(?:macOS-arm64\.(?:zip|dmg)(?:\.sha256)?|Brand\.zip)")
@@ -21,22 +24,50 @@ def require(ok, detail):
         raise ValueError(detail)
 
 
+def entry(path):
+    """Track the actual directory entry, including an untrusted symlink."""
+    try:
+        item = path.lstat()
+    except FileNotFoundError:
+        return None
+    return item.st_dev, item.st_ino
+
+
 def idle():
-    for name in ("Nearwing", "Lingju", "lingju-transport"):
+    for name in ("NearWing", "Nearwing", "Lingju", "lingju-transport"):
         require(subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL).returncode == 1,
-                "Close Nearwing after ending any active session, then retry delivery")
+                "Close NearWing after ending any active session, then retry delivery")
+
+
+def signed_release(path):
+    match = APP.fullmatch(path.name)
+    # A case-insensitive volume may resolve NearWing.app to a public Nearwing.app.
+    require((match or path.name == PRODUCT) and path.is_dir() and not path.is_symlink()
+            and path.name in os.listdir(path.parent), f"Unexpected app path: {path}")
+    metadata = path / "Contents/Info.plist"
+    require(not metadata.parent.is_symlink() and metadata.is_file() and not metadata.is_symlink(),
+            f"Missing or linked metadata: {path}")
+    info = plistlib.loads(metadata.read_bytes())
+    require(isinstance(info, dict) and info.get("CFBundleIdentifier") == "com.nearwing.desktop"
+            and info.get("NearwingDevelopment") is True, f"Unrecognized development app: {path}")
+    tag = release_tag(info)
+    if match:
+        require(info.get("CFBundleExecutable") == "Nearwing" and tag == f"{match[2]}-build{match[1]}",
+                f"Unrecognized numbered build: {path}")
+    else:
+        require(all(info.get(key) == "NearWing" for key in
+                    ("CFBundleExecutable", "CFBundleName", "CFBundleDisplayName")), f"Unrecognized build: {path}")
+    check_signature(path)
+    return int(info["CFBundleVersion"]), info["CFBundleShortVersionString"]
 
 
 def identify(path):
-    match = APP.fullmatch(path.name)
-    require(match and not path.is_symlink(), f"Unexpected app path: {path}")
-    info = plistlib.loads((path / "Contents/Info.plist").read_bytes())
-    require(info.get("CFBundleIdentifier") == "com.nearwing.desktop"
-            and info.get("CFBundleExecutable") == "Nearwing"
-            and info.get("NearwingDevelopment") is True
-            and release_tag(info) == f"{match[2]}-build{match[1]}", f"Unrecognized build: {path}")
-    check_signature(path)
-    return int(match[1])
+    return signed_release(path)[0]
+
+
+def older(previous, current):
+    return (previous[0] < current[0]
+            and tuple(map(int, previous[1].split("."))) <= tuple(map(int, current[1].split("."))))
 
 
 def matches_prior_signing(old, new):
@@ -46,7 +77,8 @@ def matches_prior_signing(old, new):
     rule = next((line.partition(b" => ")[2] for line in raw.splitlines()
                  if line.startswith((b"designated => ", b"# designated => "))), b"")
     if rule.startswith(b'cdhash H"'):
-        return True
+        numbered = APP.fullmatch(Path(old).name)
+        return bool(numbered and int(numbered[1]) < 40)
     if not rule:
         return False
     return subprocess.run(["codesign", "--verify", "--strict", "-R", "-", new],
@@ -59,10 +91,12 @@ def copy_zip(source, dest, digest):
             temp = Path(scratch) / source.name
             shutil.copyfile(source, temp)
             require(hashlib.sha256(temp.read_bytes()).hexdigest() == digest, "ZIP transfer failed")
-            require(not os.path.lexists(dest), "Destination changed during transfer")
-            temp.rename(dest)
-    require(not dest.is_symlink() and hashlib.sha256(dest.read_bytes()).hexdigest() == digest,
-            "Different ZIP with the same build number. Increment CFBundleVersion")
+            # The temporary folder is on the same volume. Never replace a
+            # pre-existing entry, even if it appeared during the transfer.
+            os.link(temp, dest)
+    require(dest.is_file() and not dest.is_symlink() and dest.name in os.listdir(dest.parent)
+            and hashlib.sha256(dest.read_bytes()).hexdigest() == digest,
+            "Different or unrecognized ZIP in the delivery folder")
 
 
 def trash(paths):
@@ -78,34 +112,50 @@ def deliver(dist, apps, cloud, info):
     idle()
     tag = release_tag(info)
     number = int(info["CFBundleVersion"])
-    name = f"Nearwing-B{number}-{info['CFBundleShortVersionString']}.app"
-    installed, candidate = apps / name, dist / name
+    release = number, info["CFBundleShortVersionString"]
+    installed, candidate = apps / PRODUCT, dist / PRODUCT
+    existing = entry(installed)
     source = candidate if os.path.lexists(candidate) else installed
-    require(identify(source) == number, "Unexpected build")
+    require(signed_release(source) == release, "Unexpected version or build")
     validate_bundle(source)
-    archive = dist / f"Nearwing-{tag}-macOS-arm64.zip"
-    require(not archive.is_symlink(), "Expected a regular ZIP")
+    archive = dist / ARCHIVE
+    checksum = archive.with_suffix(".zip.sha256")
+    for path in (archive, checksum):
+        require(path.is_file() and not path.is_symlink() and path.name in os.listdir(dist),
+                f"Missing or linked package file: {path}")
     digest = verify_archive(archive, source)
-    require(archive.with_suffix(".zip.sha256").read_text().split() == [digest, archive.name],
-            "Failed ZIP checksum")
+    require(checksum.read_text().split() == [digest, archive.name], "Failed ZIP checksum")
     link = dist / "最新版"
-    if os.path.lexists(link):
-        require(link.is_symlink() and link.readlink().parent == apps
-                and APP.fullmatch(link.readlink().name), "Refusing to overwrite an unrelated shortcut")
+    shortcut = entry(link)
+    if shortcut is not None:
+        require(link.is_symlink() and link.readlink().parent == apps and link.exists()
+                and (link.readlink().name == PRODUCT or APP.fullmatch(link.readlink().name)),
+                "Refusing to overwrite an unrelated shortcut")
 
-    # Only retire our numbered builds and exact copies of locally produced ZIPs.
+    # Only retire verified installations and exact copies of locally produced ZIPs.
     obsolete, synced = [], []
+    replacing = False
+    if existing is not None and source == candidate:
+        prior = signed_release(installed)
+        if prior == release:
+            require(verify_archive(archive, installed) == digest, "Installed build differs")
+        else:
+            require(older(prior, release), "Cannot downgrade or reuse build number")
+            require(matches_prior_signing(installed, source),
+                    "Signing identity changed. Preserve the installed app and its permissions")
+            replacing = True
+        # After a swap the old app occupies the staging path. For an
+        # identical rebuild, retire the redundant candidate without swapping.
+        obsolete.append(candidate)
     for folder in (apps, dist):
         for path in folder.glob("Nearwing-B*.app"):
             if not APP.fullmatch(path.name):
                 continue
-            build = identify(path)
-            require(build < number or path.name == name, "Cannot downgrade or reuse build number")
-            if build < number:
-                if folder == apps:
-                    require(matches_prior_signing(path, source),
-                            "Signing identity changed. Preserve the installed app and its permissions")
-                obsolete.append(path)
+            require(older(signed_release(path), release), "Cannot downgrade or reuse build number")
+            if folder == apps:
+                require(matches_prior_signing(path, source),
+                        "Signing identity changed. Preserve the installed app and its permissions")
+            obsolete.append(path)
     for folder in (dist, cloud):
         for path in folder.iterdir():
             match = PACKAGE.fullmatch(path.name)
@@ -122,21 +172,37 @@ def deliver(dist, apps, cloud, info):
             else:
                 obsolete.append(path)
 
-    if os.path.lexists(installed):
-        require(verify_archive(archive, installed) == digest, "Installed build differs")
-        if source == candidate:
-            obsolete.append(candidate)
-    copy_zip(archive, cloud / archive.name, digest)
+    retiring = {path: entry(path) for path in obsolete + synced}
+    if replacing:
+        retiring[candidate] = existing
+    destination = cloud / archive.name
+    if os.path.lexists(destination):
+        copy_zip(archive, destination, digest)
+
+    def validate(path):
+        require(signed_release(path) == release and verify_archive(archive, path) == digest,
+                "Installed bundle changed")
+        if path == candidate:
+            require(entry(installed) == existing, "Installation changed during delivery")
+            return
+        validate_bundle(installed)
+        idle()
+        require(entry(link) == shortcut, "Shortcut changed during delivery")
+        require(all(identity is not None and entry(p) == identity for p, identity in retiring.items()),
+                "An item marked for retirement changed during delivery")
+        copy_zip(archive, destination, digest)
+        with tempfile.TemporaryDirectory(dir=dist) as scratch:
+            pointer = Path(scratch) / "latest"
+            pointer.symlink_to(installed)
+            pointer.replace(link)
+
     idle()
-    if not os.path.lexists(installed):
-        candidate.rename(installed)
-    require(identify(installed) == number and verify_archive(archive, installed) == digest,
-            "Installed bundle changed")
-    with tempfile.TemporaryDirectory(dir=dist) as scratch:
-        pointer = Path(scratch) / "latest"
-        pointer.symlink_to(installed)
-        pointer.replace(link)
-    idle()
+    if replacing or existing is None:
+        # publish_checked atomically exchanges same-name installations and
+        # restores the original on any post-install verification failure.
+        publish_checked(candidate, installed, validate)
+    else:
+        validate(installed)
     trash(synced)
     trash(obsolete)
     print("Verified", installed, digest, "retired", len(synced) + len(obsolete))
@@ -146,10 +212,10 @@ def latest(dist, apps):
     link = dist / "最新版"
     require(link.is_symlink() and link.readlink().parent == apps, "No verified installation")
     path = link.readlink()
-    number = identify(path)
-    for other in apps.glob("Nearwing-B*.app"):
-        if APP.fullmatch(other.name) and other != path:
-            require(identify(other) < number, "A newer installation needs verification")
+    release = signed_release(path)
+    for other in apps.iterdir():
+        if other != path and (other.name == PRODUCT or APP.fullmatch(other.name)):
+            require(older(signed_release(other), release), "A newer installation needs verification")
     return path
 
 

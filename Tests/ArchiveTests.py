@@ -10,8 +10,8 @@ from unittest import TestCase, main
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
-from BundleArchive import archive_manifest, tree_manifest, verify_archive, publish_checked, check_output_directory
-from PackageCheck import check_icons, check_release_signature
+from BundleArchive import publish_archive, archive_manifest, tree_manifest, verify_archive, publish_checked, check_output_directory
+from PackageCheck import check_icons, check_product_identity, check_release_signature
 from SparklePackage import FRAMEWORK, LINKS, has_updates, signing_team
 from UpdateDistribution import SETTINGS, validate_settings
 
@@ -56,19 +56,20 @@ class DistributionTests(TestCase):
     def test_default_zip_and_dmg_use_the_unbadged_app(self):
         for target in ("package", "dmg"):
             commands = self.plan(target)
-            self.assertIn("Tests/BundleArchive.py dist/release/Nearwing.app", commands)
+            self.assertIn("Tests/BundleArchive.py dist/release/NearWing.app", commands)
             if target == "dmg":
-                self.assertIn("Tests/DiskImage.py dist/release/Nearwing.app", commands)
+                self.assertIn("Tests/DiskImage.py dist/release/NearWing.app", commands)
             icons = ".build/Nearwing.bundle/Contents/Resources"
             self.assertIn(f"cp {icons}/Nearwing.icns {icons}/Assets.car ", commands)
             self.assertNotIn("BuildDevelopment.swift", commands)
             self.assertNotIn("PrivateSign.py", commands)
-            self.assertNotRegex(commands, r"Nearwing-B[0-9]")
+            self.assertNotRegex(commands, r"Near[Ww]ing-B[0-9]")
 
     def test_development_uses_the_shared_icon_with_separate_metadata_and_signing(self):
         for setting in ("NEARWING_PRIVATE_DEVELOPMENT=1", "NEARWING_CHANNEL=development"):
             commands = self.plan("package", setting)
-            self.assertIn("Tests/BundleArchive.py dist/Nearwing-B", commands)
+            self.assertIn("Tests/BundleArchive.py dist/NearWing.app", commands)
+            self.assertNotRegex(commands, r"Near[Ww]ing-B[0-9]")
             self.assertIn("App/BuildDevelopment.swift", commands)
             self.assertIn("cp .build/development/Info.plist ", commands)
             icons = ".build/Nearwing.bundle/Contents/Resources"
@@ -85,24 +86,29 @@ class DistributionTests(TestCase):
         self.plan("package", "NEARWING_PRIVATE_DEVELOPMENT=yes", valid=False)
 
     def test_channel_output_directories_cannot_be_swapped(self):
-        check_output_directory(Path("dist/release/Nearwing.app"))
-        check_output_directory(Path("dist/Nearwing-B38-0.17.2.app"))
-        for name in ("dist/Nearwing.app", "dist/release/Nearwing-B38-0.17.2.app"):
-            with self.assertRaises(ValueError):
-                check_output_directory(Path(name))
+        release = Path("dist/release/NearWing.app")
+        private = Path("dist/NearWing.app")
+        development = {"NearwingDevelopment": True}
+        check_output_directory(release, {})
+        check_output_directory(private, development)
+        for path, info in ((release, development), (private, {}), (Path("dist/release/Nearwing.app"), {}),
+                           (Path("dist/Nearwing-B38-0.17.2.app"), development)):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                check_output_directory(path, info)
 
     def test_development_script_only_generates_bundle_metadata(self):
         root = Path(__file__).resolve().parents[1]
         source = plistlib.loads((root / "App/Info.plist").read_bytes())
-        build, version = source["CFBundleVersion"], source["CFBundleShortVersionString"]
+        check_product_identity(source, "NearWing.app")
+        self.assertNotIn("NearwingDevelopment", source)
         with TemporaryDirectory() as temp:
             out = Path(temp) / "development"
             subprocess.run(["xcrun", "swift", "-swift-version", "6", "-warnings-as-errors",
                             "App/BuildDevelopment.swift", out], cwd=root, check=True)
             self.assertEqual(list(out.iterdir()), [out / "Info.plist"])
-            self.assertEqual(plistlib.loads((out / "Info.plist").read_bytes()),
-                             dict(source, NearwingDevelopment=True, CFBundleName=f"Nearwing B{build}",
-                                  CFBundleDisplayName=f"邻翼远程 B{build} · Nearwing {version}"))
+            development = plistlib.loads((out / "Info.plist").read_bytes())
+            check_product_identity(development, "NearWing.app")
+            self.assertEqual(development, dict(source, NearwingDevelopment=True))
 
     def test_stale_numbered_icon_resources_are_rejected_on_both_channels(self):
         with TemporaryDirectory() as temp:
@@ -138,12 +144,12 @@ class ArchiveTests(TestCase):
     def setUp(self):
         self.scratch = TemporaryDirectory()
         self.base = Path(self.scratch.name)
-        self.root = self.base / "Nearwing.app"
-        self.exe = self.root / "Contents/MacOS/Nearwing"
+        self.root = self.base / "NearWing.app"
+        self.exe = self.root / "Contents/MacOS/NearWing"
         self.exe.parent.mkdir(parents=True)
         self.exe.write_bytes(b"local fixture")
         self.exe.chmod(0o755)
-        self.path = self.base / "release.zip"
+        self.path = self.base / "NearWing.zip"
 
     def tearDown(self):
         self.scratch.cleanup()
@@ -192,7 +198,7 @@ class ArchiveTests(TestCase):
         self.assertFalse(has_updates({}))
 
     def test_unsafe_framework_zip_entries_are_rejected_before_extraction(self):
-        name = "Nearwing.app/Contents/" + FRAMEWORK
+        name = "NearWing.app/Contents/" + FRAMEWORK
         for entry, value in (("Versions/Current", b"../outside"), ("Headers", b"/tmp"),
                              ("Unknown", b"Versions/Current/Unknown")):
             link = ZipInfo(name + "/" + entry)
@@ -219,27 +225,33 @@ class ArchiveTests(TestCase):
                 with self.assertRaises(ValueError):
                     signing_team(self.exe)
 
-    def test_development_names_and_single_archive_root(self):
-        from PackageCheck import check_product_identity
-        info = {"CFBundleName": "Nearwing", "CFBundleDisplayName": "邻翼远程 Nearwing",
-                "CFBundleVersion": "38", "CFBundleShortVersionString": "0.17.2"}
-        check_product_identity(info, "Nearwing.app")
-        info.update(NearwingDevelopment=True, CFBundleName="Nearwing B38",
-                    CFBundleDisplayName="邻翼远程 B38 · Nearwing 0.17.2")
-        name = "Nearwing-B38-0.17.2.app"
-        check_product_identity(info, name)
-        for wrong in ("Nearwing.app", "Nearwing-B37-0.17.2.app", "Nearwing 2.app"):
+    def test_stable_identity_on_both_channels(self):
+        info = {"CFBundleName": "NearWing", "CFBundleDisplayName": "NearWing", "CFBundleExecutable": "NearWing",
+                "CFBundleVersion": "72", "CFBundleShortVersionString": "0.18.0"}
+        for settings in (info, dict(info, NearwingDevelopment=True)):
+            check_product_identity(settings, "NearWing.app")
+            for wrong in ("Nearwing.app", "Nearwing-B72-0.18.0.app", "NearWing 2.app"):
+                with self.subTest(wrong=wrong), self.assertRaises(SystemExit):
+                    check_product_identity(settings, wrong)
+            for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"):
+                for wrong in ("Nearwing", "NearWing B72", "邻翼远程 NearWing"):
+                    with self.subTest(key=key, wrong=wrong), self.assertRaises(SystemExit):
+                        check_product_identity({**settings, key: wrong}, "NearWing.app")
+        for bad_marker in (False, 1, "true"):
             with self.assertRaises(SystemExit):
-                check_product_identity(info, wrong)
-        with self.assertRaises(SystemExit):
-            check_product_identity(dict(info, NearwingDevelopment=False), name)
+                check_product_identity(dict(info, NearwingDevelopment=bad_marker), "NearWing.app")
+
+    def test_historical_numbered_archive_remains_verifiable_but_cannot_mix_roots(self):
+        root = self.base / "Nearwing-B38-0.17.2.app"
+        binary = root / "Contents/MacOS/Nearwing"
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"legacy fixture")
+        binary.chmod(0o755)
         with ZipFile(self.path, "w") as output:
-            output.write(self.exe, name + "/Contents/MacOS/Nearwing")
-        root = self.root.rename(self.base / name)
+            output.write(binary, binary.relative_to(self.base))
         verify_archive(self.path, root)
         with ZipFile(self.path, "a") as output:
-            output.write(root / "Contents/MacOS/Nearwing",
-                         "Nearwing.app/Contents/extra")
+            output.write(self.exe, "NearWing.app/Contents/extra")
         with self.assertRaises(ValueError):
             archive_manifest(self.path)
 
@@ -257,7 +269,7 @@ class ArchiveTests(TestCase):
 
     def test_requires_byte_identical_files_and_executable_modes(self):
         with ZipFile(self.path, "w") as output:
-            output.write(self.exe, "Nearwing.app/Contents/MacOS/Nearwing")
+            output.write(self.exe, "NearWing.app/Contents/MacOS/NearWing")
         expected = tree_manifest(self.root)
         self.assertEqual(archive_manifest(self.path), expected)
         self.assertEqual(verify_archive(self.path, self.root), hashlib.sha256(self.path.read_bytes()).hexdigest())
@@ -273,7 +285,7 @@ class ArchiveTests(TestCase):
         (self.root / "link").symlink_to(self.exe)
         with self.assertRaises(ValueError):
             tree_manifest(self.root)
-        for path in ("Nearwing.app/../other", "/Contents/unexpected", "notes.txt", "Nearwing.app/hidden\\path"):
+        for path in ("NearWing.app/../other", "/Contents/unexpected", "notes.txt", "NearWing.app/hidden\\path"):
             with ZipFile(self.path, "w") as output:
                 output.writestr(path, b"x")
             with self.assertRaises(ValueError):
@@ -281,16 +293,56 @@ class ArchiveTests(TestCase):
 
     def test_rejects_case_collisions_on_mac_volumes(self):
         with ZipFile(self.path, "w") as output:
-            output.writestr("Nearwing.app/Contents/Example", b"x")
-            output.writestr("Nearwing.app/Contents/example", b"y")
+            output.writestr("NearWing.app/Contents/Example", b"x")
+            output.writestr("NearWing.app/Contents/example", b"y")
         with self.assertRaises(ValueError):
             archive_manifest(self.path)
 
 
+    def test_stable_installers_preserve_unrecognized_files_and_changed_checksums(self):
+        for name in ("NearWing.zip", "NearWing.dmg"):
+            current = self.base / name
+            checksum = self.base / (name + ".sha256")
+            candidate = self.base / "stage" / name
+            candidate.parent.mkdir(exist_ok=True)
+            candidate.write_bytes(b"new")
+            digest = hashlib.sha256(b"new").hexdigest()
+            current.write_bytes(b"old")
+            with self.assertRaises(ValueError):
+                publish_archive(candidate, current, digest)
+            checksum.write_text(f"{digest}  {name}\n")
+            with self.assertRaises(ValueError):
+                publish_archive(candidate, current, digest)
+            self.assertEqual(current.read_bytes(), b"old")
+            checksum.write_text(f"{hashlib.sha256(b'old').hexdigest()}  {name}\n")
+            publish_archive(candidate, current, digest)
+            self.assertEqual(current.read_bytes(), b"new")
+            self.assertEqual(checksum.read_text().split(), [digest, name])
+
+    def test_stable_installer_swap_rolls_back_on_checksum_error(self):
+        from BundleArchive import exchange
+        candidate = self.base / "stage/NearWing.zip"
+        candidate.parent.mkdir()
+        candidate.write_bytes(b"new")
+        self.path.write_bytes(b"old")
+        checksum = self.path.with_suffix(".zip.sha256")
+        old = f"{hashlib.sha256(b'old').hexdigest()}  {self.path.name}\n"
+        checksum.write_text(old)
+
+        def fail_second(left, right):
+            if right == checksum:
+                raise OSError("simulated checksum write failure")
+            exchange(left, right)
+
+        with patch("BundleArchive.exchange", side_effect=fail_second), self.assertRaises(OSError):
+            publish_archive(candidate, self.path, hashlib.sha256(b"new").hexdigest())
+        self.assertEqual(self.path.read_bytes(), b"old")
+        self.assertEqual(checksum.read_text(), old)
+
     def test_verified_candidate_replaces_only_its_own_app_and_preserves_previous(self):
         info = self.root / "Contents/Info.plist"
         info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "local.lingju.fixture"}))
-        live = self.base / "dist/Nearwing.app"
+        live = self.base / "dist/NearWing.app"
         live_info = live / "Contents/Info.plist"
         live_info.parent.mkdir(parents=True)
         live_info.write_bytes(info.read_bytes())
@@ -298,7 +350,7 @@ class ArchiveTests(TestCase):
         marker.write_bytes(b"old")
         publish_checked(self.root, live, lambda _: None)
         self.assertEqual((self.root / "old").read_bytes(), b"old")
-        self.assertEqual((live / "Contents/MacOS/Nearwing").read_bytes(), b"local fixture")
+        self.assertEqual((live / "Contents/MacOS/NearWing").read_bytes(), b"local fixture")
         info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "other"}))
         with self.assertRaises(ValueError):
             publish_checked(self.root, live, lambda _: None)
@@ -307,7 +359,7 @@ class ArchiveTests(TestCase):
     def test_migrate_preview_build_only_in_forward_direction(self):
         candidate = self.root / "Contents/Info.plist"
         candidate.write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.nearwing.desktop"}))
-        current = self.base / "dist/Nearwing.app"
+        current = self.base / "dist/NearWing.app"
         old = current / "Contents/Info.plist"
         old.parent.mkdir(parents=True)
         old.write_bytes(plistlib.dumps({"CFBundleIdentifier": "local.lingju.settings-preview"}))
@@ -319,7 +371,7 @@ class ArchiveTests(TestCase):
     def test_failure_before_or_after_rename_preserves_the_previous_version(self):
         info = self.root / "Contents/Info.plist"
         info.write_bytes(plistlib.dumps({"CFBundleIdentifier": "local.lingju.fixture"}))
-        live = self.base / "result/Nearwing.app"
+        live = self.base / "result/NearWing.app"
         live_info = live / "Contents/Info.plist"
         live_info.parent.mkdir(parents=True)
         live_info.write_bytes(info.read_bytes())

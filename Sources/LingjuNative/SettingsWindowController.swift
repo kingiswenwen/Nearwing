@@ -151,7 +151,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         relayServer.placeholderString = "由 ID 服务器提供"
         publicKey.placeholderString = "只填公钥，切勿粘贴私钥"
         publicKey.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        deviceName.placeholderString = "留空时显示 Nearwing"
+        deviceName.placeholderString = "留空时显示 \(Identity.english)"
         socks5.placeholderString = "主机:端口"
         comparison.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         comparison.isSelectable = true
@@ -305,7 +305,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         ]), header: presets)
         panels[.general] = SettingsForm([
             ("这台 Mac", "desktopcomputer", [
-                .init("本机名称", deviceName, "对方可看到这个名称。留空显示 Nearwing，建议避免使用真实姓名。"),
+                .init("本机名称", deviceName, "对方可看到这个名称。留空显示 \(Identity.english)，建议避免使用真实姓名。"),
                 .init("全屏隐藏工具栏", autoHide, "全屏办公时建议开启。关闭后工具栏会一直显示。", "推荐开启，移到画面边缘可找回"),
                 updateRow,
                 .init("被控记录级别", logs, "记录保存在内存中，退出后清空。", "推荐警告")

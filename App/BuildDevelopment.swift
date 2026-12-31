@@ -1,4 +1,4 @@
-// Only the development name and marker differ from the release metadata.
+// Only the channel marker differs. Finder and the Dock always display NearWing.
 import Foundation
 
 enum DevelopmentError: Error { case metadata }
@@ -11,8 +11,6 @@ guard var info = try PropertyListSerialization.propertyList(from: template, form
       let build = info["CFBundleVersion"] as? String, build.wholeMatch(of: /[1-9][0-9]*/) != nil,
       let version = info["CFBundleShortVersionString"] as? String,
       version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil else { throw DevelopmentError.metadata }
-info["CFBundleName"] = "Nearwing B\(build)"
-info["CFBundleDisplayName"] = "邻翼远程 B\(build) · Nearwing \(version)"
 info["NearwingDevelopment"] = true
 try fm.createDirectory(at: out, withIntermediateDirectories: true)
 let metadata = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)

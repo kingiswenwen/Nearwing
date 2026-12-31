@@ -183,7 +183,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 904, height: 728),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
-        window.title = "本机被控 · " + Identity.buildLabel
+        window.title = "本机被控 · " + Identity.name
         window.collectionBehavior.insert(.moveToActiveSpace)
         window.setAccessibilityIdentifier("host-settings")
         window.isReleasedWhenClosed = false

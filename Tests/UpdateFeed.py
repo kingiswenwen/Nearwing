@@ -1,4 +1,4 @@
-"""Prepare one signed public update from the final, notarized Nearwing ZIP. Never upload."""
+"""Prepare one signed public update from the final, notarized NearWing ZIP. Never upload."""
 import os
 from pathlib import Path
 import plistlib
@@ -70,14 +70,15 @@ def check_feed(path, archive, info):
 
 
 def generate():
-    app = RELEASE / "Nearwing.app"
-    check_output_directory(app)
-    require(app.is_dir() and not app.is_symlink(), "Missing public Nearwing.app")
+    app = RELEASE / "NearWing.app"
+    require(app.is_dir() and not app.is_symlink() and not RELEASE.is_symlink() and not RELEASE.parent.is_symlink(),
+            "Missing or linked public NearWing.app")
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    check_output_directory(app, info)
     validate_settings(info)
     tag = release_tag(info)
     require(tag == release_tag(plistlib.loads(Path("App/Info.plist").read_bytes())), "Stale release build")
-    archive = RELEASE / f"Nearwing-{tag}-macOS-arm64.zip"
+    archive = RELEASE / "NearWing.zip"
     checksum = archive.with_suffix(".zip.sha256")
     for path in (archive, checksum):
         require(path.is_file() and not path.is_symlink(), "Missing or linked release archive/checksum")

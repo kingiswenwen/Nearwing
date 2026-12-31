@@ -22,16 +22,16 @@ class UpdateFeedTests(TestCase):
         self.addCleanup(temp.cleanup)
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(temp.name)
-        self.info = dict(SETTINGS, CFBundleName="Nearwing", CFBundlePackageType="APPL",
-                         CFBundleIdentifier="com.nearwing.desktop", CFBundleExecutable="Nearwing",
-                         CFBundleShortVersionString="0.18.0", CFBundleVersion="68", LSMinimumSystemVersion="14.0",
+        self.info = dict(SETTINGS, CFBundleName="NearWing", CFBundleDisplayName="NearWing", CFBundlePackageType="APPL",
+                         CFBundleIdentifier="com.nearwing.desktop", CFBundleExecutable="NearWing",
+                         CFBundleShortVersionString="0.18.0", CFBundleVersion="72", LSMinimumSystemVersion="14.0",
                          SUPublicEDKey=base64.b64encode(os.urandom(32)).decode())
-        self.app = feed.RELEASE / "Nearwing.app"
+        self.app = feed.RELEASE / "NearWing.app"
         self.plist = self.app / "Contents/Info.plist"
         self.plist.parent.mkdir(parents=True)
         Path("App").mkdir()
         Path("App/Info.plist").write_bytes(plistlib.dumps(self.info))
-        self.archive = feed.RELEASE / "Nearwing-0.18.0-build68-macOS-arm64.zip"
+        self.archive = feed.RELEASE / "NearWing.zip"
         self.checksum = self.archive.with_suffix(".zip.sha256")
         self.output = feed.RELEASE / "appcast.xml"
         self.output.write_bytes(b"previous")
@@ -40,9 +40,9 @@ class UpdateFeedTests(TestCase):
     def package(self):
         self.plist.write_bytes(plistlib.dumps(self.info))
         with ZipFile(self.archive, "w") as z:
-            z.write(self.plist, "Nearwing.app/Contents/Info.plist")
-            z.writestr("Nearwing.app/Contents/MacOS/Nearwing", b"fixture")
-        binary = self.app / "Contents/MacOS/Nearwing"
+            z.write(self.plist, "NearWing.app/Contents/Info.plist")
+            z.writestr("NearWing.app/Contents/MacOS/NearWing", b"fixture")
+        binary = self.app / "Contents/MacOS/NearWing"
         binary.parent.mkdir(exist_ok=True)
         binary.write_bytes(b"fixture")
         self.checksum.write_text(hashlib.sha256(self.archive.read_bytes()).hexdigest() + "  " + self.archive.name)
@@ -50,7 +50,7 @@ class UpdateFeedTests(TestCase):
     def test_rejects_private_or_unsigned_channel_before_key_lookup(self):
         for change in (dict(NearwingDevelopment=True), dict(SUFeedURL="https://other.example.test/feed"),
                        dict(SURequireSignedFeed=False), dict(SURequireFeedBundleIdentifier=False),
-                       dict(SUVerifyUpdateBeforeExtraction=False), dict(CFBundleVersion="67")):
+                       dict(SUVerifyUpdateBeforeExtraction=False), dict(CFBundleVersion="71")):
             with self.subTest(change=change), patch.object(feed, "tool") as run:
                 self.plist.write_bytes(plistlib.dumps(dict(self.info, **change)))
                 with self.assertRaises(ValueError):
@@ -64,7 +64,7 @@ class UpdateFeedTests(TestCase):
             with self.assertRaisesRegex(ValueError, "checksum"):
                 feed.generate()
             self.package()
-            (self.app / "Contents/MacOS/Nearwing").write_bytes(b"changed")
+            (self.app / "Contents/MacOS/NearWing").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "differ"):
                 feed.generate()
             run.assert_not_called()
@@ -133,10 +133,10 @@ class UpdateFeedTests(TestCase):
                 patch.object(feed, "validate_bundle"), patch.object(feed, "tool", sign_locally):
             with patch("builtins.print"):
                 feed.generate()
-            self.assertIn("https://github.com/kingiswenwen/Nearwing/releases/download/v0.18.0-build68/"
-                          + self.archive.name, self.output.read_text())
+            self.assertIn("https://github.com/kingiswenwen/Nearwing/releases/download/v0.18.0-build72/NearWing.zip",
+                          self.output.read_text())
             self.assertEqual(unrelated.read_bytes(), b"leave intact")
-            for change in (dict(CFBundleIdentifier="different"), dict(CFBundleVersion="69")):
+            for change in (dict(CFBundleIdentifier="different"), dict(CFBundleVersion="73")):
                 with self.assertRaisesRegex(ValueError, "mismatch"):
                     feed.check_feed(self.output, self.archive, dict(self.info, **change))
             content = self.archive.read_bytes()
@@ -144,7 +144,7 @@ class UpdateFeedTests(TestCase):
             with self.assertRaisesRegex(ValueError, "sign_update failed"):
                 feed.check_feed(self.output, self.archive, self.info)
             self.archive.write_bytes(content)
-            self.output.write_bytes(self.output.read_bytes().replace(b"Nearwing", b"Untrusted"))
+            self.output.write_bytes(self.output.read_bytes().replace(b"NearWing.zip", b"Untrusted.zip"))
             with self.assertRaisesRegex(ValueError, "sign_update failed"):
                 feed.check_feed(self.output, self.archive, self.info)
 

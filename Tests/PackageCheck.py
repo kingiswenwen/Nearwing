@@ -16,17 +16,13 @@ def require(ok, hint):
 
 
 def check_product_identity(metadata, bundle_name):
-    development = metadata.get("NearwingDevelopment", False)
-    require(type(development) is bool, "invalid channel")
+    require("NearwingDevelopment" not in metadata or metadata["NearwingDevelopment"] is True, "invalid channel")
     build = metadata.get("CFBundleVersion")
     version = metadata.get("CFBundleShortVersionString")
     require(isinstance(build, str) and re.fullmatch(r"[1-9][0-9]*", build), "invalid build")
     require(isinstance(version, str) and re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", version), "invalid version")
-    short = f"Nearwing B{build}" if development else "Nearwing"
-    full = f"邻翼远程 B{build} · Nearwing {version}" if development else "邻翼远程 Nearwing"
-    expected = f"Nearwing-B{build}-{version}.app" if development else "Nearwing.app"
-    require(bundle_name == expected and metadata.get("CFBundleName") == short
-            and metadata.get("CFBundleDisplayName") == full, "unexpected bundle or display name")
+    require(bundle_name == "NearWing.app" and all(metadata.get(key) == "NearWing" for key in (
+        "CFBundleName", "CFBundleDisplayName", "CFBundleExecutable")), "unexpected app or executable name")
 
 
 def check_icons(resources, build=Path(".build")):
@@ -46,16 +42,15 @@ def check_release_signature(executable):
 
 def verify(bundle):
     root = bundle / "Contents"
-    app = root / "MacOS/Nearwing"
+    app = root / "MacOS/NearWing"
     helper = root / "Helpers/lingju-transport"
     require(root.is_dir() and not root.is_symlink(), "unexpected Contents path")
     # Reject links before reading metadata or following any file path.
     entries = list(root.rglob("*"))
     links = {p.relative_to(root).as_posix(): os.readlink(p) for p in entries if p.is_symlink()}
-    require(not links or (bundle.name == "Nearwing.app" and links == LINKS),
+    require(not links or (bundle.name == "NearWing.app" and links == LINKS),
             "unexpected symlink in app bundle")
     metadata = plistlib.loads((root / "Info.plist").read_bytes())
-    require(metadata["CFBundleExecutable"] == app.name, "unexpected entry point")
     require(metadata["LSMinimumSystemVersion"] == "14.0", "unexpected deployment target")
     require(metadata["CFBundleIdentifier"] == "com.nearwing.desktop", "unexpected app identity change")
     require(not metadata.get("CFBundleURLTypes") and not metadata.get("UTImportedTypeDeclarations"),
@@ -75,7 +70,7 @@ def verify(bundle):
     require(updating == bool(links) == (root / "Frameworks").is_dir(), "wrong updater layout")
     check_icons(root / "Resources")
     require(types[0]["UTTypeDescription"] == docs[0]["CFBundleTypeName"] ==
-            "邻翼远程 Nearwing 服务器配置", "inconsistent document branding")
+            "邻翼远程 NearWing 服务器配置", "inconsistent document branding")
     require("邻翼远程" in metadata.get("NSScreenCaptureUsageDescription", ""),
             "missing product name in the capture disclosure")
     require(metadata.get("CFBundleIconFile") == metadata.get("CFBundleIconName") == "Nearwing",
@@ -134,7 +129,7 @@ def verify(bundle):
     }
     # Only the signed executables, fixed public resources and signature
     # belong in a distributable app. Never package a test or saved profile.
-    allowed = {"Info.plist", "MacOS/Nearwing", "Helpers/lingju-transport", "_CodeSignature/CodeResources"}
+    allowed = {"Info.plist", "MacOS/NearWing", "Helpers/lingju-transport", "_CodeSignature/CodeResources"}
     allowed.update("Resources/" + name for name in (
         "Defaults.json","HostDefaults.json","PeerDefaults.json", "Nearwing.icns", "Assets.car", "Nearwing-Wordmark.svg", "Nearwing-Status.svg", "LICENCE",
         "LICENSE-libvpx","LICENSE-libaom","LICENSE-libyuv","PATENTS-libvpx","PATENTS-libaom","PATENTS-libyuv"))

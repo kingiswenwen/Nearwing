@@ -8,7 +8,7 @@ import sys
 def sign(path):
     staged = Path(".build/verified")
     app = path if path.suffix == ".app" else path.parents[2]
-    if (app.parent != staged or not re.fullmatch(r"Nearwing-B[1-9]\d*-\d+\.\d+\.\d+\.app", app.name)
+    if (app.parent != staged or app.name != "NearWing.app"
             or path not in (app, app / "Contents/Helpers/lingju-transport")
             or path.resolve() != path.absolute()):
         raise ValueError("Refusing to sign outside a staged private Nearwing build")

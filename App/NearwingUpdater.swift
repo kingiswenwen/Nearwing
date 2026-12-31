@@ -33,7 +33,7 @@ final class NearwingUpdater: NSObject, SPUUpdaterDelegate {
         previousPreference = current.enabled
         guard current.automatic || started else { return }
         do { try configure(automatic: current.automatic, optedIn: optedIn) }
-        catch { NSLog("Nearwing could not start the update service.") }
+        catch { NSLog("NearWing could not start the update service.") }
     }
 
     private func configure(automatic: Bool, optedIn: Bool = false) throws {

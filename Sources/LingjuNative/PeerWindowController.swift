@@ -81,7 +81,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate, NSTextFi
         let window = NSWindow(
             contentRect: frame, styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered, defer: true)
-        window.title = "按地址连接 · " + Identity.buildLabel
+        window.title = "按地址连接 · " + Identity.name
         window.collectionBehavior.insert(.moveToActiveSpace)
         window.isReleasedWhenClosed = false
         window.backgroundColor = WorkspaceStyle.canvas

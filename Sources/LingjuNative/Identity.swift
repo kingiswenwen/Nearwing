@@ -3,24 +3,9 @@ import AppKit
 /// Keep the product name independent from existing on-disk and keychain IDs.
 enum Identity {
     static let chinese = "邻翼远程"
-    static let english = "Nearwing"
-    static let name = chinese + " " + english
-    static var expectedBundleName: String {
-        let app = Bundle.main
-        guard app.object(forInfoDictionaryKey: "NearwingDevelopment") as? Bool == true,
-            let build = app.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
-            let version = app.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        else { return "Nearwing.app" }
-        return "Nearwing-B\(build)-\(version).app"
-    }
-
-    static var buildLabel: String {
-        guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        else { return english }
-        guard Bundle.main.object(forInfoDictionaryKey: "NearwingDevelopment") as? Bool == true else { return english }
-        return "\(english) \(version) (\(build))"
-    }
+    static let english = "NearWing"
+    static let name = english
+    static let expectedBundleName = name + ".app"
     static let slogan = "远处的电脑，近在手边。"
     static let tagline = "Your desktop, within reach."
 
@@ -68,9 +53,6 @@ enum Identity {
     @MainActor static func showAbout() {
         var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: name, .credits: aboutCredits()]
         if let appIcon { options[.applicationIcon] = appIcon }
-        if Bundle.main.object(forInfoDictionaryKey: "NearwingDevelopment") as? Bool != true {
-            options[.version] = ""
-        }
         NSApplication.shared.orderFrontStandardAboutPanel(options: options)
     }
 }

@@ -647,15 +647,15 @@ extension HostWindowTests {
 
     @Test func copyHintsNeverConfuseAnExtraDownloadWithTheCurrentCopy() {
         let home = URL(fileURLWithPath: "/example/person")
-        let other = URL(fileURLWithPath: "/example/person-2/Nearwing.app")
-        let app = home.appendingPathComponent("Downloads/Nearwing.app")
-        #expect(RunningCopy.displayPath(app, home: home) == "~/Downloads/Nearwing.app")
+        let other = URL(fileURLWithPath: "/example/person-2/NearWing.app")
+        let app = home.appendingPathComponent("Downloads/NearWing.app")
+        #expect(RunningCopy.displayPath(app, home: home) == "~/Downloads/NearWing.app")
         #expect(RunningCopy.displayPath(other, home: home) == other.path)
         #expect(RunningCopy(url: app, otherCount: 1).guidance.contains("另有 1 个邻翼正在运行"))
         #expect(RunningCopy(url: app, otherCount: 0).guidance.contains("固定位置"))
-        let extra = home.appendingPathComponent("Downloads/Nearwing 2.app")
+        let extra = home.appendingPathComponent("Downloads/NearWing 2.app")
         #expect(RunningCopy(url: extra, otherCount: 0).guidance.contains("勿删除"))
-        let temporary = URL(fileURLWithPath: "/tmp/AppTranslocation/example/Nearwing.app")
+        let temporary = URL(fileURLWithPath: "/tmp/AppTranslocation/example/NearWing.app")
         #expect(RunningCopy(url: temporary, otherCount: 0).guidance.contains("临时路径"))
     }
 
@@ -669,7 +669,7 @@ extension HostWindowTests {
         var queries = 0, opened = 0
         let guide = PermissionGuide(
             read: { PermissionReport(recording: false, trusted: false, post: false) },
-            locate: { RunningCopy(url: URL(fileURLWithPath: "/test/Nearwing.app"), otherCount: 0) },
+            locate: { RunningCopy(url: URL(fileURLWithPath: "/test/NearWing.app"), otherCount: 0) },
             canRequest: { true }, generalTrust: { false }, displays: { [first, second] },
             query: { queries += 1; return .displays([second.id]) })
         defer { audit.screen.reset(); guide.close() }
@@ -709,7 +709,7 @@ extension HostWindowTests {
             var recording = false
         }
         let fixture = Fixture()
-        let app = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Nearwing 2.app")
+        let app = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/NearWing 2.app")
         let guide = PermissionGuide(
             read: { PermissionReport(recording: fixture.recording, trusted: true, post: false) },
             locate: { RunningCopy(url: app, otherCount: 1) },
@@ -723,7 +723,7 @@ extension HostWindowTests {
         let status = try #require(labels.first { $0.accessibilityIdentifier() == "permission-guide-status" })
         #expect(window.title.hasPrefix("检查录屏与键鼠权限"))
         #expect(labels.contains { $0.stringValue == "当前运行的应用" })
-        #expect(labels.contains { $0.stringValue == "~/Downloads/Nearwing 2.app" })
+        #expect(labels.contains { $0.stringValue == "~/Downloads/NearWing 2.app" })
         #expect(!labels.contains { $0.stringValue.contains("副本") })
         #expect(labels.contains { $0.stringValue.contains("输入监控") })
         #expect(labels.contains { $0.stringValue.contains("废纸篓") && $0.stringValue.contains("不要重置身份") })
@@ -776,9 +776,9 @@ extension HostWindowTests {
     }
 
     @Test func registeredCopiesAreDeduplicatedAndNeverClaimTCCOwnership() {
-        let me = URL(fileURLWithPath: "/sample/Current/Nearwing.app")
-        let prior = URL(fileURLWithPath: "/sample/Old/Nearwing.app")
-        let extra = URL(fileURLWithPath: "/sample/Nearwing 2.app")
+        let me = URL(fileURLWithPath: "/sample/Current/NearWing.app")
+        let prior = URL(fileURLWithPath: "/sample/Old/NearWing.app")
+        let extra = URL(fileURLWithPath: "/sample/NearWing 2.app")
         let others = RunningCopy.otherLocations(current: me, registered: [me, prior, prior, extra])
         #expect(others == 2)
         let report = RunningCopy(url: me, otherCount: 0, installedElsewhere: others)
@@ -808,6 +808,15 @@ extension HostWindowTests {
 }
 
 extension HostWindowTests {
+    @Test func bothChannelsUseAnUnversionedApplicationName() {
+        #expect(Identity.name == "NearWing")
+        #expect(Identity.expectedBundleName == "NearWing.app")
+        let current = RunningCopy(url: URL(fileURLWithPath: "/Applications/NearWing.app"), otherCount: 0)
+        #expect(current.guidance.contains("固定位置"))
+        let old = RunningCopy(url: URL(fileURLWithPath: "/Applications/Nearwing-B71-0.18.0.app"), otherCount: 0)
+        #expect(old.guidance.contains("NearWing.app"))
+    }
+
     @Test func recordingRepairOnlyCopiesTheCurrentBundleOnExplicitClick() throws {
         _ = NSApplication.shared
         let url = URL(fileURLWithPath: "/sample/Nearwing-B38-0.17.2.app")
@@ -873,7 +882,7 @@ extension HostWindowTests {
         let f = Fixture()
         let guide = PermissionGuide(read: {
             PermissionReport(recording: true, trusted: f.all, post: f.post, conflicts: f.conflicts)
-        }, locate: { RunningCopy(url: URL(fileURLWithPath: "/test/Nearwing.app"), otherCount: 0) },
+        }, locate: { RunningCopy(url: URL(fileURLWithPath: "/test/NearWing.app"), otherCount: 0) },
             openInput: { f.opened += 1; return false }, canRequest: { f.idle },
             requestPost: { f.sendCalls += 1; return true }, requestAX: { f.axCalls += 1 },
             generalTrust: { true }, displays: { [] })
@@ -926,7 +935,7 @@ extension HostWindowTests {
                                          accessibilityTrust: { false }))
         let sharing = try HostWindowController(host: host, login: NoLogin())
         let guide = PermissionGuide(read: { PermissionReport(recording: false, trusted: false, post: false) },
-            locate: { RunningCopy(url: URL(fileURLWithPath: "/test/Nearwing.app"), otherCount: 0) },
+            locate: { RunningCopy(url: URL(fileURLWithPath: "/test/NearWing.app"), otherCount: 0) },
             generalTrust: { false }, displays: { [] })
         let readiness = HostReadinessPanel()
         readiness.render(sharing.readiness())

@@ -35,8 +35,8 @@ func paint() {
                 x: floor((canvas.width - bounds.width) / 2),
                 y: floor(canvas.height - center - bounds.height / 2)))
     }
-    line("安装邻翼远程 Nearwing", 53, 28, .bold, ink)
-    line("将左侧的 Nearwing 拖到右侧的「应用程序」文件夹", 93, 16, .regular, secondary)
+    line("安装 NearWing", 53, 28, .bold, ink)
+    line("将左侧的 NearWing 拖到右侧的「应用程序」文件夹", 93, 16, .regular, secondary)
     let center = NSPoint(x: canvas.width / 2, y: canvas.height - 209)
     let arrow = NSBezierPath()
     arrow.lineCapStyle = .round

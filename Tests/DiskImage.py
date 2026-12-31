@@ -12,7 +12,7 @@ import tempfile
 from ds_store import DSStore
 from mac_alias import Alias
 
-from BundleArchive import check_output_directory, check_signature, release_tag, tree_manifest
+from BundleArchive import check_output_directory, check_signature, publish_archive, release_tag, tree_manifest
 from PackageCheck import require, verify
 
 
@@ -51,7 +51,7 @@ def layout(root, positions):
     image_alias = Alias.for_file(str(root / ART))
     # Finder must resolve the background relative to the recipient's disk
     # image, with no user-specific path from the build machine.
-    image_alias.volume.posix_path = b"/Volumes/Nearwing"
+    image_alias.volume.posix_path = b"/Volumes/NearWing"
     with DSStore.open(str(root / ".DS_Store"), "w+") as db:
         db["."]["bwsp"] = {
             "ShowStatusBar": False, "ShowToolbar": False, "ShowSidebar": False,
@@ -91,28 +91,28 @@ def check_layout(root, art, icon, positions):
         prefs = db["."]["icvp"]
         require(prefs["backgroundType"] == 2 and prefs["arrangeBy"] == "none", "bad icon view")
         alias = Alias.from_bytes(prefs["backgroundImageAlias"])
-        require(alias.volume.posix_path == "/Volumes/Nearwing"
+        require(alias.volume.posix_path == "/Volumes/NearWing"
                 and alias.target.posix_path == "/" + ART, "bad image alias")
         for item, pos in positions.items():
             require(db[item]["Iloc"] == pos, "incorrect icon placement")
 
 
 def build(app, artwork):
-    check_output_directory(app)
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    check_output_directory(app, info)
     check_signature(app)
     verify(app)
     expected = tree_manifest(app)
     positions = {app.name: (174, 209), "Applications": (506, 209)}
-    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-    version = release_tag(info)
-    for program in ("MacOS/Nearwing", "Helpers/lingju-transport"):
+    release_tag(info)
+    for program in ("MacOS/NearWing", "Helpers/lingju-transport"):
         require(run("/usr/bin/lipo", "-archs", app / "Contents" / program).strip() == b"arm64",
                 "unexpected architecture")
-    final = app.parent / f"Nearwing-{version}-macOS-arm64.dmg"
+    final = app.parent / "NearWing.dmg"
     with tempfile.TemporaryDirectory(dir=".build") as temp:
         raw = Path(temp).resolve() / "staging.dmg"
         candidate = raw.with_name(final.name)
-        run("/usr/bin/hdiutil", "create", "-size", "64m", "-fs", "HFS+", "-volname", "Nearwing", raw)
+        run("/usr/bin/hdiutil", "create", "-size", "64m", "-fs", "HFS+", "-volname", "NearWing", raw)
         with mounted(raw, False) as root:
             (root / ".metadata_never_index").touch()
             (root / ART).parent.mkdir()
@@ -137,10 +137,7 @@ def build(app, artwork):
             check_signature(copied)
             verify(copied)
         digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
-        checksum = candidate.with_suffix(".dmg.sha256")
-        checksum.write_text(f"{digest}  {final.name}\n", encoding="ascii")
-        os.replace(candidate, final)
-        os.replace(checksum, final.with_suffix(".dmg.sha256"))
+        publish_archive(candidate, final, digest)
     print("Verified", final, digest)
 
 

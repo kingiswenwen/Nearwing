@@ -20,7 +20,7 @@ final class NetworkCheckPanel: NSWindowController, NSWindowDelegate {
             styleMask: [.titled, .closable], backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
         panel.backgroundColor = WorkspaceStyle.canvas
-        panel.title = "检查直连条件 · " + Identity.buildLabel
+        panel.title = "检查直连条件 · " + Identity.name
         panel.collectionBehavior.insert(.moveToActiveSpace)
         panel.setAccessibilityIdentifier("network-check")
         super.init(window: panel)
