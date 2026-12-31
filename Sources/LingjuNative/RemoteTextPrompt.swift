@@ -6,7 +6,7 @@ import AppKit
 final class RemoteTextPrompt: NSObject, NSTextFieldDelegate {
     let epoch: UInt64
     let alert = NSAlert()
-    let field = NSTextField(frame: NSRect(x: 0, y: 30, width: 372, height: 34))
+    let field = CenteredTextField(frame: NSRect(x: 0, y: 30, width: 372, height: 34))
     let hint = NSTextField(labelWithString: "")
     private var completion: ((String?) -> Void)?
     var ready = true {
@@ -20,8 +20,6 @@ final class RemoteTextPrompt: NSObject, NSTextFieldDelegate {
         alert.messageText = "输入到“\(peer)”"
         alert.informativeText = "文字会输入到对方当前光标处。请先确认文稿和光标位置，发送后键鼠仍会暂停。"
         let form = NSView(frame: NSRect(x: 0, y: 0, width: 372, height: 68))
-        field.controlSize = .large
-        field.bezelStyle = .roundedBezel
         field.placeholderString = "输入文字，先选好中文候选字"
         field.setAccessibilityLabel("要输入到远端的文字")
         WorkspaceStyle.help(field, "输入要发给对方的文字。按回车发送一次，请避免输入密码等敏感内容。")

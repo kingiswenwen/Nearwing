@@ -22,14 +22,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     var onClose: (() -> Void)?
     private let store: SettingsStore
     private var saved: ClientSettings
-    private let titleLabel = NSTextField(labelWithString: "")
+    private let sidebar = SettingsSidebar()
     private let subtitle = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let body = NSScrollView()
     private var panels: [SettingsPane: SettingsForm] = [:]
-    private let load = WorkspaceButton("导入文件…", symbol: "square.and.arrow.down", kind: .primary)
-    private let paste = WorkspaceButton("粘贴配置码", symbol: "doc.on.clipboard", kind: .link)
-    private var buttons: [WorkspaceButton] = []
     private let saveButton = WorkspaceButton("保存设置", kind: .primary)
     private let rollbackButton = NSButton(title: "恢复上一版…", target: nil, action: nil)
     private let discardButton = WorkspaceButton("撤销更改", kind: .link)
@@ -44,7 +41,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     private let deviceName = NSTextField()
     private let socks5 = NSTextField()
     private let fps = NSTextField()
-    private let smoothPreset = WorkspaceButton("推荐 60 帧设置", symbol: "wand.and.stars", kind: .link)
     private let rate = NSTextField()
     private let screen = NSTextField()
     private let directoryProtocol = NSPopUpButton()
@@ -76,14 +72,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
             contentRect: NSRect(x: 0, y: 0, width: 842, height: 590),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: true)
-        panel.minSize = NSSize(width: 748, height: 484)
-        panel.title = Identity.name + " 设置"
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
         panel.isReleasedWhenClosed = false
         super.init(window: panel)
         panel.delegate = self
         setup(panel)
+        panel.minSize = NSSize(width: 748, height: 484)
         populate(saved)
         select(.server)
         panel.center()
@@ -93,64 +86,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     required init?(coder: NSCoder) { nil }
 
     private func setup(_ window: NSWindow) {
-        guard let root = window.contentView else { return }
         window.backgroundColor = WorkspaceStyle.canvas
-        let rail = SettingsColumn(frame: NSRect(x: 0, y: 0, width: WorkspaceStyle.rail, height: root.bounds.height))
-        rail.autoresizingMask = [.height]
-        root.addSubview(rail)
-        WorkspaceStyle.sidebarMaterial(in: rail)
-        rail.addSubview(BrandHeader(frame: NSRect(x: 14, y: 37, width: rail.bounds.width - 23, height: 56)))
-        let connectionTop: CGFloat = 130
-        let preferencesTop = connectionTop + 2 * WorkspaceStyle.navigationStep + 40
-        for (name, top) in [("远程连接", connectionTop), ("使用偏好", preferencesTop)] {
-            let heading = WorkspaceStyle.text(name, 12, .semibold, .secondaryLabelColor)
-            heading.frame = NSRect(x: 27, y: top - 22, width: rail.bounds.width - 54, height: 18)
-            rail.addSubview(heading)
+        let root = install(sidebar, in: window)
+        for button in sidebar.buttons {
+            button.target = self
+            button.action = #selector(switchPane)
         }
-        for pane in SettingsPane.allCases {
-            let (title, symbol, description) = pane.info
-            let button = WorkspaceButton(title, symbol: symbol, kind: .navigation, target: self, action: #selector(switchPane))
-            button.tag = pane.rawValue
-            WorkspaceStyle.help(button, "打开「" + title + "」。" + description)
-            let index = pane.rawValue - SettingsPane.display.rawValue
-            button.frame = index < 0 ? WorkspaceStyle.navigationFrame(top: connectionTop, index: pane.rawValue)
-                : WorkspaceStyle.navigationFrame(top: preferencesTop, index: index)
-            rail.addSubview(button)
-            buttons.append(button)
-        }
-        let badge = NSTextField(labelWithString: "仅保存在本机")
-        badge.font = .systemFont(ofSize: 12, weight: .medium)
-        badge.textColor = .secondaryLabelColor
-        badge.frame = NSRect(x: 26, y: rail.bounds.height - 47, width: 150, height: 20)
-        badge.autoresizingMask = [.minYMargin]
-        rail.addSubview(badge)
-
-        titleLabel.font = WorkspaceStyle.heading
-        let left = WorkspaceStyle.rail + 24
-        let right = root.bounds.width - 24
-        let top = root.bounds.height
-        titleLabel.frame = NSRect(x: left, y: top - 53, width: 190, height: 30)
-        titleLabel.autoresizingMask = [.minYMargin]
+        let left: CGFloat = 24
+        let right = root.bounds.width - left
         subtitle.textColor = .secondaryLabelColor
         subtitle.font = .systemFont(ofSize: 13)
-        subtitle.frame = NSRect(x: left, y: top - 76, width: right - left, height: 20)
-        subtitle.autoresizingMask = [.width, .minYMargin]
-        for (button, width, offset) in [(load, 120, 123), (paste, 104, 0), (smoothPreset, 136, 0)] {
-            button.frame = NSRect(x: right - CGFloat(width + offset), y: top - 55, width: CGFloat(width), height: 34)
-            button.autoresizingMask = [.minXMargin, .minYMargin]
-            root.addSubview(button)
-        }
-        load.target = self
-        load.action = #selector(importServer)
-        paste.target = self
-        paste.action = #selector(pasteServer)
-        smoothPreset.target = self
-        smoothPreset.action = #selector(prepare60FPS)
-        WorkspaceStyle.help(load, "选取可信的 .lingju 或 JSON 文件，只填入服务器信息。核对后点「保存设置」才会生效。")
-        WorkspaceStyle.help(paste, "读取剪贴板中的配置码。先比较两台电脑的服务器信息，再决定是否填入草稿。")
-        WorkspaceStyle.help(smoothPreset, "想让滚动更顺畅时试用。改为每秒最多 60 帧、自动编码和码率，开启低延迟与平滑显示，关闭 4:4:4。保存后用于新连接。")
-        body.frame = NSRect(x: WorkspaceStyle.rail, y: 62, width: root.bounds.width - WorkspaceStyle.rail, height: top - 150)
-        body.autoresizingMask = [.width, .height]
+        subtitle.translatesAutoresizingMaskIntoConstraints = false
+        body.translatesAutoresizingMaskIntoConstraints = false
         body.drawsBackground = false
         body.borderType = .noBorder
         body.hasVerticalScroller = true
@@ -174,7 +121,17 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         let line = NSBox(frame: NSRect(x: left, y: 61, width: right - left, height: 1))
         line.autoresizingMask = [.width]
         line.boxType = .separator
-        [titleLabel, subtitle, body, status, saveButton, discardButton, line].forEach(root.addSubview)
+        [subtitle, body, status, saveButton, discardButton, line].forEach(root.addSubview)
+        NSLayoutConstraint.activate([
+            subtitle.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor, constant: 10),
+            subtitle.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: left),
+            subtitle.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -left),
+            body.topAnchor.constraint(equalTo: subtitle.bottomAnchor, constant: 12),
+            body.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            body.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            body.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -62)
+        ])
+        root.layoutSubtreeIfNeeded()
 
         idServer.placeholderString = "域名或 IP，可附端口"
         relayRate.placeholderString = "自动"
@@ -267,12 +224,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         WorkspaceStyle.help(copyCode, "把已保存的服务器地址、公钥、注册方式和中转上限复制到剪贴板。不含设备 ID、密码或授权。")
         WorkspaceStyle.help(shareButton, "把已保存的服务器信息另存为配置文件，供另一台电脑导入。不含本机名称、密码或授权。")
         WorkspaceStyle.help(clearButton, "先清空服务器草稿。保存后移除旧设置备份并停用 ID 连接，仍可按地址直连。保存前可以撤销。")
-        let serverActions = NSView(frame: NSRect(x: 0, y: 0, width: 652, height: 32))
-        shareButton.frame = NSRect(x: 0, y: 0, width: 106, height: 32)
-        copyCode.frame = NSRect(x: 114, y: 0, width: 108, height: 32)
-        clearButton.frame = NSRect(x: 540, y: 0, width: 112, height: 32)
-        clearButton.autoresizingMask = [.minXMargin]
-        [shareButton, copyCode, clearButton].forEach(serverActions.addSubview)
 
         let reset = NSButton(title: "恢复默认设置…", target: self, action: #selector(restoreDefaults))
         let show = NSButton(title: "在访达中显示配置", target: self, action: #selector(revealSettings))
@@ -295,10 +246,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
                 .init("SHA-256 指纹", fingerprint, "请通过可信渠道逐字核对公钥指纹。如果不同，请不要保存。"),
                 .init("配置核对码", comparison, "用来快速比对两端设置。即使相同，也请核对上面的指纹。")
             ])
-        ], advanced: ("中转服务器与视频带宽", [
+        ], advanced: ("中转与带宽", [
             .init("中转服务器", relayServer, "两台电脑无法直连时转发数据。留空时由 ID 服务器指定。"),
             .init("视频上限 (kbps)", relayRate, "留空或填 0 跟随本机设置。只限制中转流量，不影响直连。")
-        ]), footer: serverActions)
+        ]), actions: [shareButton, copyCode, clearButton])
         panels[.network] = SettingsForm([
             ("访问设备", "point.3.connected.trianglepath.dotted", [
                 .init("连接策略", strategy, "优先直连会在两台电脑无法直连时尝试中转。"),
@@ -371,14 +322,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
 
     func select(_ pane: SettingsPane) {
         window?.makeFirstResponder(nil)
-        for button in buttons {
+        for button in sidebar.buttons {
             button.chosen = button.tag == pane.rawValue
             button.state = button.chosen ? .on : .off
         }
-        smoothPreset.isHidden = pane != .display
-        load.isHidden = pane != .server
-        paste.isHidden = pane != .server
-        titleLabel.stringValue = pane.info.0
+        updateToolbar(for: pane)
         updateSubtitle(pane)
         guard let panel = panels[pane] else { return }
         panel.setFrameSize(NSSize(width: body.contentSize.width, height: panel.frame.height))
@@ -536,7 +484,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         if sender === audio && pairedAudio.isEnabled { pairedAudio.state = .on }
         if !pairedAudio.isEnabled { pairedAudio.state = .off }
         presets.show(accessDraft)
-        if let current = buttons.first(where: \.chosen), let pane = SettingsPane(rawValue: current.tag) {
+        if let current = sidebar.buttons.first(where: \.chosen), let pane = SettingsPane(rawValue: current.tag) {
             updateSubtitle(pane)
         }
         let profile = serverDraft()
@@ -551,6 +499,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         let dirty = hasChanges
         saveButton.isEnabled = dirty
         discardButton.isEnabled = dirty
+        discardButton.contentTintColor = dirty ? .linkColor : .labelColor
         status.textColor = dirty ? WorkspaceStyle.caution : .secondaryLabelColor
         status.stringValue = dirty ? "有未保存的更改" : (saved.server == nil ? "未配置 ID 服务器 · 可手动直连" : "设置已保存")
     }

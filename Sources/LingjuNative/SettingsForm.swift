@@ -11,10 +11,8 @@ import AppKit
 
     private let disclosure = NSButton()
     private let advancedGroup: NSView
-    private let footer: NSView?
 
-    init(_ sections: [Section], advanced: (String, [SettingsRow]), header: NSView? = nil, footer: NSView? = nil) {
-        self.footer = footer
+    init(_ sections: [Section], advanced: (String, [SettingsRow]), header: NSView? = nil, actions: [NSButton] = []) {
         advancedGroup = Self.group(advanced.1)
         super.init(frame: NSRect(x: 0, y: 0, width: 700, height: 0))
         autoresizingMask = [.width]
@@ -41,6 +39,7 @@ import AppKit
         }
         disclosure.title = "高级选项 · " + advanced.0
         disclosure.identifier = .init("settings-advanced")
+        disclosure.setAccessibilityLabel(disclosure.title)
         disclosure.alignment = .left
         disclosure.font = .systemFont(ofSize: 13, weight: .medium)
         disclosure.isBordered = false
@@ -49,8 +48,19 @@ import AppKit
         disclosure.target = self
         disclosure.action = #selector(toggleAdvanced)
         append(disclosure, height: 26, spacing: 8)
+        // Keep the server actions fully visible beside the disclosure even
+        // with persistent scroll bars and the smallest window.
+        var trailing = disclosure.frame.maxX
+        for button in actions.reversed() {
+            let size = button.intrinsicContentSize
+            button.frame = NSRect(x: trailing - size.width, y: disclosure.frame.midY - size.height / 2,
+                                  width: size.width, height: size.height)
+            button.autoresizingMask = [.minXMargin]
+            trailing = button.frame.minX - (button.hasDestructiveAction ? 16 : 8)
+        }
+        actions.forEach(addSubview)
+        disclosure.frame.size.width = trailing - disclosure.frame.minX
         append(advancedGroup, height: advancedGroup.frame.height, spacing: 12)
-        if let footer { append(footer, height: 32, spacing: 0) }
         setAdvanced(false)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
@@ -81,7 +91,7 @@ import AppKit
         window?.makeFirstResponder(disclosure)
         setAdvanced(advancedGroup.isHidden)
         if !advancedGroup.isHidden {
-            let region = disclosure.frame.union(footer?.frame ?? advancedGroup.frame)
+            let region = disclosure.frame.union(advancedGroup.frame)
             scrollToVisible(region.insetBy(dx: 0, dy: -10))
         }
     }
@@ -91,12 +101,8 @@ import AppKit
         disclosure.image = WorkspaceStyle.icon(expanded ? "chevron.down" : "chevron.right", .linkColor, size: 11)
         disclosure.setAccessibilityExpanded(expanded)
         WorkspaceStyle.help(disclosure, (expanded ? "收起" : "展开") + disclosure.title + "。保留当前草稿。")
-        var end = expanded ? advancedGroup.frame.maxY : disclosure.frame.maxY
-        if let footer {
-            footer.frame.origin.y = end + 12
-            end = footer.frame.maxY
-        }
-        frame.size.height = end + 14
+        let end = expanded ? advancedGroup.frame.maxY : disclosure.frame.maxY
+        frame.size.height = end + 12
         window?.recalculateKeyViewLoop()
     }
 }
@@ -126,21 +132,24 @@ import AppKit
         let left: CGFloat = 16
         let start = left + 134
         let right = bounds.width - left
-        func aligned(_ x: CGFloat, _ width: CGFloat, _ height: CGFloat) -> NSRect {
-            NSRect(x: x, y: bounds.midY - height / 2, width: width, height: height)
+        func aligned(_ item: NSControl, _ x: CGFloat, _ width: CGFloat, height: CGFloat? = nil) -> NSRect {
+            var frame = NSRect(x: x, y: 0, width: width, height: height ?? item.intrinsicContentSize.height)
+            frame.origin.y = bounds.midY - item.alignmentRect(forFrame: frame).midY
+            return frame
         }
-        title.frame = aligned(left, start - left - 8, 20)
+        title.frame = aligned(title, left, start - left - 8)
         switch control {
         case is NSSwitch:
-            control.frame = aligned(right - 44, 44, 26)
-            note?.frame = aligned(start, right - start - 60, 20)
+            let width = control.intrinsicContentSize.width
+            control.frame = aligned(control, right - width, width)
+            if let note { note.frame = aligned(note, start, control.frame.minX - start - 16) }
         case is NSPopUpButton:
-            control.frame = aligned(start - 3, 220, 28)
+            control.frame = aligned(control, start, 220)
         case is NSButton:
-            control.frame = aligned(right - 158, 158, 32)
+            control.frame = aligned(control, right - 158, 158)
         case let field as NSTextField where field.alignment == .right:
-            field.frame = aligned(start, 100, 26)
-            note?.frame = aligned(start + 112, right - start - 112, 20)
+            field.frame = aligned(field, start, 100)
+            if let note { note.frame = aligned(note, start + 112, right - start - 112) }
         case let field as NSTextField where field.lineBreakMode == .byCharWrapping:
             // Keep a narrow fingerprint in two equal halves. Wrapping the
             // field itself keeps all 64 characters intact for copying.
@@ -150,11 +159,11 @@ import AppKit
                 let digit = ("0" as NSString).size(withAttributes: [.font: font]).width
                 if 64 * digit + 6 > available { width = ceil(32 * digit) + 6 }
             }
-            let area = aligned(start, width, 40)
+            let area = aligned(field, start, width, height: 40)
             let height = ceil(field.cell?.cellSize(forBounds: area).height ?? 20)
-            field.frame = aligned(start, area.width, min(40, height + 2))
+            field.frame = aligned(field, start, area.width, height: min(40, height))
         default:
-            control.frame = aligned(start, right - start, 26)
+            control.frame = aligned(control, start, right - start)
         }
     }
 }

@@ -52,9 +52,7 @@ struct LocalAccess: Equatable {
 @MainActor enum WorkspaceStyle {
     // Both sidebars use the same base width and navigation height.
     static let rail: CGFloat = 196
-    static let margin: CGFloat = 28
     static let navigationHeight: CGFloat = 34
-    static let navigationStep: CGFloat = 38
     static let cardRadius: CGFloat = 14
     static let heading = NSFont.systemFont(ofSize: 22, weight: .semibold)
     static let canvas = adaptive(0xF5F5F7, 0x1E1E20)
@@ -67,10 +65,6 @@ struct LocalAccess: Equatable {
     static let danger = adaptive(0xBC2832, 0xFF908B)
     static let caution = adaptive(0x915003, 0xFFBA68)
 
-    static func navigationFrame(top: CGFloat, index: Int) -> NSRect {
-        NSRect(x: 16, y: top + CGFloat(index) * navigationStep, width: rail - 32, height: navigationHeight)
-    }
-
     static func help(_ view: NSView, _ message: String) {
         view.toolTip = message
         view.setAccessibilityHelp(message)
@@ -78,18 +72,8 @@ struct LocalAccess: Equatable {
 
     // Keep the material behind the controls so their existing responder chains,
     // focus rings and accessibility order are independent of the OS version.
-    static func sidebarMaterial(in container: NSView) {
-        material(in: container, radius: 20, sidebar: true)
-    }
-
     static func glass(in container: NSView, radius: CGFloat) {
-        material(in: container, radius: radius, sidebar: false)
-    }
-
-    private static func material(in container: NSView, radius: CGFloat, sidebar: Bool) {
-        let inset: CGFloat = sidebar ? 8 : 0
-        let rect = NSRect(x: inset, y: inset, width: max(0, container.bounds.width - 2 * inset),
-                          height: max(0, container.bounds.height - 2 * inset))
+        let rect = container.bounds
         let background: NSView
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView(frame: rect)
@@ -98,8 +82,8 @@ struct LocalAccess: Equatable {
             background = glass
         } else {
             let blur = NSVisualEffectView(frame: rect)
-            blur.material = sidebar ? .sidebar : .popover
-            blur.blendingMode = sidebar ? .behindWindow : .withinWindow
+            blur.material = .popover
+            blur.blendingMode = .withinWindow
             blur.wantsLayer = true
             blur.layer?.cornerRadius = radius
             blur.layer?.cornerCurve = .continuous
@@ -192,6 +176,7 @@ struct LocalAccess: Equatable {
         self.action = action
         setButtonType(.momentaryPushIn)
         bezelStyle = .push
+        imageHugsTitle = true
         font = .systemFont(ofSize: pointSize)
         switch kind {
         case .navigation:
@@ -247,13 +232,13 @@ struct LocalAccess: Equatable {
     // Inactive windows otherwise render the principal action just like a
     // secondary push button. Keep NSButton's target, keyboard and focus handling.
     private func drawPrimary() {
-        let color = bezelColor ?? .controlAccentColor
-        let fill = isHighlighted ? color.blended(withFraction: 0.18, of: .black) ?? color : color
+        let color = isEnabled ? bezelColor ?? .controlAccentColor : NSColor.quaternaryLabelColor
+        let fill = isHighlighted && isEnabled ? color.blended(withFraction: 0.18, of: .black) ?? color : color
         let rect = bounds.insetBy(dx: 1, dy: 1)
         WorkspaceStyle.box(rect, rect.height / 2, fill)
         let rgb = fill.usingColorSpace(.sRGB)
         let light = rgb.map { $0.redComponent * 0.299 + $0.greenComponent * 0.587 + $0.blueComponent * 0.114 } ?? 0
-        let ink: NSColor = light > 0.61 ? .black : .white
+        let ink: NSColor = isEnabled ? (light > 0.61 ? .black : .white) : .secondaryLabelColor
         let label = NSAttributedString(string: title, attributes: [
             .font: NSFont.systemFont(ofSize: pointSize, weight: .semibold), .foregroundColor: ink,
         ])
@@ -268,7 +253,7 @@ struct LocalAccess: Equatable {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        if (kind == .primary || kind == .danger) && isEnabled { drawPrimary(); return }
+        if kind == .primary || kind == .danger { drawPrimary(); return }
         if isBordered { super.draw(dirtyRect); return }
         if isEnabled && (chosen || hovered || isHighlighted) {
             let fill = chosen ? WorkspaceStyle.selection : NSColor.labelColor.withAlphaComponent(isHighlighted ? 0.13 : 0.06)

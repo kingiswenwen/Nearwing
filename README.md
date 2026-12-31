@@ -2,7 +2,7 @@
 
 用一台 Mac 查看或操作另一台已获授权的 Mac。可以按地址直连，也可以通过自选的 RustDesk 服务器按设备 ID 连接。支持收藏设备、切换屏幕、收发文本、单文件传输和共享系统声音。
 
-**0.18.0 · 构建 63**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
+**0.18.0 · 构建 64**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
@@ -120,7 +120,7 @@ make check transport-test bridge-test package
 成功后，`dist/` 中会生成带构建号的 `Nearwing-B<构建号>-<版本>.app`、arm64 ZIP 和对应的 `.sha256` 文件。默认使用本机临时签名，打包不会安装应用、上传文件或完成公证。可在归档所在目录核对当前构建的校验值。
 
 ```sh
-shasum -a 256 -c Nearwing-0.18.0-build63-macOS-arm64.zip.sha256
+shasum -a 256 -c Nearwing-0.18.0-build64-macOS-arm64.zip.sha256
 ```
 
 | 命令 | 用途 |

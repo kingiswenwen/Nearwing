@@ -166,6 +166,15 @@ final class AuthenticationPrompt {
         return group
     }
 
+    static func credentialField(second: Bool) -> NSSecureTextField {
+        let field = NSSecureTextField()
+        field.controlSize = .large
+        field.frame.size = NSSize(width: 320, height: field.intrinsicContentSize.height)
+        field.placeholderString = second ? "六位数字验证码" : "远程访问密码"
+        field.setAccessibilityLabel(second ? "验证码" : "远程访问密码")
+        return field
+    }
+
     // Keep the event reader running while a sheet is visible. A timeout or
     // disconnect must immediately dismiss the prompt and discard its contents.
     func present(
@@ -176,10 +185,7 @@ final class AuthenticationPrompt {
             throw ViewerError.protocolViolation
         }
         let alert = NSAlert()
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 32))
-        field.controlSize = .large
-        field.placeholderString = second ? "六位数字验证码" : "远程访问密码"
-        field.setAccessibilityLabel(second ? "验证码" : "远程访问密码")
+        let field = Self.credentialField(second: second)
         alert.messageText = second ? "输入“\(alias)”的验证码" : "验证“\(alias)”的远程访问密码"
         let hint =
             second

@@ -130,7 +130,7 @@ final class AccessStrip: NSView {
     let detail = WorkspaceStyle.text("", 13, .regular, .secondaryLabelColor)
     let primary = WorkspaceButton("", kind: .primary)
     let secondary = WorkspaceButton("导入配置", symbol: "square.and.arrow.down", kind: .secondary)
-    let deviceID = NSTextField()
+    let deviceID = CenteredTextField()
     let hint = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
     let fastPreview = WorkspaceButton("离线预览 1080p · 60 帧", symbol: "play.circle", kind: .link)
     let direct = WorkspaceButton("按地址连接", symbol: "link", kind: .link)
@@ -191,8 +191,6 @@ final class AccessStrip: NSView {
             hero.addSubview(item)
         }
         deviceID.font = .monospacedDigitSystemFont(ofSize: 16, weight: .medium)
-        deviceID.controlSize = .large
-        deviceID.bezelStyle = .roundedBezel
         deviceID.usesSingleLineMode = true
         deviceID.placeholderString = "输入对方的设备 ID"
         deviceID.setAccessibilityLabel("远程设备 ID")
@@ -200,6 +198,7 @@ final class AccessStrip: NSView {
         primary.identifier = .init("connect-or-setup")
         primary.pointSize = 14
         fastPreview.pointSize = 12
+        for link in [direct, permissions, fastPreview, localImport] { link.alignment = .right }
         WorkspaceStyle.help(incoming, "返回对方发来的文件请求。没有待处理请求时打开本机被控设置。")
         WorkspaceStyle.help(direct, "两台 Mac 在同一网络时，用地址和端口直接连接（⌘J）。")
         WorkspaceStyle.help(permissions, "查看或调整向对方请求的权限。修改预设后需保存。")
@@ -224,7 +223,7 @@ final class AccessStrip: NSView {
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
         table.headerView = nil
-        table.style = .fullWidth
+        table.style = .plain
         table.rowHeight = 48
         table.intercellSpacing = .zero
         table.gridStyleMask = []
@@ -247,11 +246,12 @@ final class AccessStrip: NSView {
         let width = files ? floor((total - 40) * 0.49) : total
         let end = x + width
         let safeTop = safeAreaInsets.top
-        let top = safeTop + 16 + (warning.isHidden ? 0 : 24)
-        let bottom = h - 18
+        let top = safeTop + (h < 550 ? 12 : 16) + (warning.isHidden ? 0 : 24)
+        let spacing: CGFloat = h < 550 ? 14 : 18
+        let bottom = h - spacing
         warning.frame = NSRect(x: x, y: safeTop + 9, width: total, height: 20)
         access.frame = NSRect(x: x, y: bottom - 72, width: total, height: 72)
-        let foot = access.isHidden ? bottom : access.frame.minY - 18
+        let foot = access.isHidden ? bottom : access.frame.minY - spacing
         let side = end + 40
         let right = max(0, total - width - 40)
         fileRule.isHidden = !files
@@ -329,9 +329,9 @@ final class AccessStrip: NSView {
     }
 
     private func layoutConnection(_ width: CGFloat) {
-        title.frame = NSRect(x: 0, y: 0, width: width - 248, height: 24)
+        title.frame = NSRect(x: 0, y: 1, width: width - 248, height: 24)
         detail.frame = NSRect(x: 0, y: 30, width: width, height: 20)
-        permissions.frame = NSRect(x: width - 152, y: 0, width: 152, height: 26)
+        permissions.frame = NSRect(x: width - 124, y: 0, width: 124, height: 26)
         hint.frame = NSRect(x: width - 242, y: 0, width: 242, height: 22)
         hint.alignment = .right
         fastPreview.frame = NSRect(x: width - 186, y: 65, width: 186, height: 30)

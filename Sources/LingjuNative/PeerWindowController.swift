@@ -94,6 +94,11 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
             if host == true { serverViews.append(view) }
             if host == false { viewerViews.append(view) }
         }
+        func input(_ field: NSTextField, x: CGFloat, centerY: CGFloat, width: CGFloat, host: Bool) {
+            let height = field.intrinsicContentSize.height
+            place(field, x, centerY - height / 2, width, height, host: host)
+        }
+
         // Keep the two directions in the same positions. Switching sides never
         // moves the network, port or address away from the user's point of focus.
         func row(_ title: String, _ center: CGFloat, host: Bool? = nil) {
@@ -155,8 +160,8 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         WorkspaceStyle.help(targetPort, "必填。输入对方告诉你的连接端口，范围 1–65535。粘贴私网信息会自动填写。")
         WorkspaceStyle.help(localPort, "必填。本机只在这个端口接听。可填 1024–65535，推荐点「随机」后把结果告知对方。")
         WorkspaceStyle.help(choosePort, "随机填入一个端口。只改这一栏，不会开始共享或改路由器。")
-        place(targetPort, 446, 435, 218, 28, host: false)
-        place(localPort, 446, 435, 131, 28, host: true)
+        input(targetPort, x: 446, centerY: 449, width: 218, host: false)
+        input(localPort, x: 446, centerY: 449, width: 131, host: true)
         place(choosePort, 583, 433, 85, 32, host: true)
         choosePort.target = self
         choosePort.action = #selector(randomPort)
@@ -166,7 +171,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         address.stringValue = settings.address
         address.setAccessibilityLabel("对方域名或地址")
         WorkspaceStyle.help(address, "必填。向对方索取这台 Mac 的地址，端口另填。也可以粘贴整条私网连接信息。")
-        place(address, 140, 385, 524, 28, host: false)
+        input(address, x: 140, centerY: 399, width: 524, host: false)
         row("本机网卡", 399, host: true)
         localAddress.setAccessibilityLabel("本机监听地址")
         localAddress.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -196,7 +201,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         targetPin.placeholderString = "粘贴对方 Mac 本次生成的 NW1 校验码"
         targetPin.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         WorkspaceStyle.help(targetPin, "必填。用于确认连到的是对方那台 Mac。请和对方单独核对，密码要等校验通过后再输。")
-        place(targetPin, 140, 220, 524, 28, host: false)
+        input(targetPin, x: 140, centerY: 234, width: 524, host: false)
         separator(204, host: false)
         place(control, 40, 165, 276, 28, host: false)
         place(WorkspaceStyle.text("需要点击或打字时，请求键鼠控制。", 12, .regular, .secondaryLabelColor),
@@ -247,8 +252,8 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate {
         confirmation.setAccessibilityLabel("确认本次独立访问密码")
         WorkspaceStyle.help(pass, "必填。为本次直连新设一个密码，和校验码分开告知对方。不要使用 Mac 开机密码。")
         WorkspaceStyle.help(confirmation, "必填。请再输入一次左侧的独立密码。两次完全一致才能继续。")
-        place(pass, 140, 216, 256, 28, host: true)
-        place(confirmation, 408, 216, 256, 28, host: true)
+        input(pass, x: 140, centerY: 230, width: 256, host: true)
+        input(confirmation, x: 408, centerY: 230, width: 256, host: true)
         row("本次校验码", 179, host: true)
         key.isSelectable = true
         key.font = .monospacedSystemFont(ofSize: 12, weight: .medium)

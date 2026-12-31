@@ -121,7 +121,7 @@ extension DevicePresence {
     override func layout() {
         super.layout()
         let columns = DeviceColumns(width: bounds.width)
-        name.frame = NSRect(x: 14, y: 4, width: columns.presence - 16, height: 18)
+        name.frame = NSRect(x: columns.name, y: 4, width: max(0, columns.presence - columns.name - 8), height: 18)
         columns.position(status, pairing, last, y: 4)
     }
 }
@@ -150,6 +150,8 @@ extension DevicePresence {
         glyph.imageScaling = .scaleProportionallyUpOrDown
         number.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
         recent.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        more.imagePosition = .imageTrailing
+        more.symbolConfiguration = .init(pointSize: 10, weight: .semibold)
         open.font = .systemFont(ofSize: 13, weight: .semibold)
         for view in [glyph, alias, number, status, pairing, recent, more, open] as [NSView] { addSubview(view) }
     }

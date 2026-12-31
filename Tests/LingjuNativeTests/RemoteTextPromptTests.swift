@@ -88,3 +88,21 @@ struct RemoteTextPromptTests {
         #expect(results == [allowed])
     }
 }
+
+extension RemoteTextPromptTests {
+    @Test func centeredEditorPreservesPastedLineBreaksAndComposedCharacters() throws {
+        _ = NSApplication.shared
+        var results: [String?] = []
+        let prompt = RemoteTextPrompt(peer: "示例", epoch: 8) { results.append($0) }
+        prompt.alert.layout()
+        try #require(prompt.alert.window.makeFirstResponder(prompt.field))
+        let editor = try #require(prompt.field.currentEditor() as? NSTextView)
+        let rect = prompt.field.convert(editor.visibleRect, from: editor)
+        #expect(abs(rect.midY - prompt.field.bounds.midY) <= 0.5)
+        let text = "第一行\n第二行 👩🏽‍💻 e\u{301}"
+        editor.insertText(text, replacementRange: .init(location: NSNotFound, length: 0))
+        prompt.alert.buttons[0].performClick(nil)
+        #expect(results.count == 1)
+        #expect(results.first.flatMap { $0 }?.utf8.elementsEqual(text.utf8) == true)
+    }
+}

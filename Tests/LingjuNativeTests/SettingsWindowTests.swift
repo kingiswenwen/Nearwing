@@ -224,7 +224,9 @@ extension SettingsWindowTests {
         defer { controller.close() }
         let window = try #require(controller.window)
         let root = try #require(window.contentView)
-        let body = try #require(root.subviews.compactMap { $0 as? NSScrollView }.first)
+        let split = try #require(window.contentViewController as? NSSplitViewController)
+        let detail = try #require(split.splitViewItems.last?.viewController.view)
+        let body = try #require(detail.subviews.compactMap { $0 as? NSScrollView }.first)
         func controls(in view: NSView) -> [NSControl] {
             if view.isHidden { return [] }
             if let field = view as? NSTextField { return field.isEditable ? [field] : [] }
@@ -250,14 +252,19 @@ extension SettingsWindowTests {
                     let visible = controls(in: document)
                     let disclosure = try #require(visible.first { $0.identifier?.rawValue == "settings-advanced" })
                     let collapsedHeight = document.bounds.height
-                    #expect(body.documentVisibleRect.contains(disclosure.convert(disclosure.bounds, to: document)))
+                    #expect(visible.allSatisfy { body.documentVisibleRect.contains($0.convert($0.bounds, to: document)) })
+                    let actions = document.subviews.compactMap { $0 as? NSButton }
+                    for button in actions {
+                        #expect(button.frame.width >= button.intrinsicContentSize.width)
+                        #expect(!actions.contains { $0 !== button && $0.frame.intersects(button.frame) })
+                    }
                     #expect(visible.allSatisfy { document.bounds.contains($0.convert($0.bounds, to: document)) })
                     try #require(disclosure.sendAction(disclosure.action, to: disclosure.target))
                     root.layoutSubtreeIfNeeded()
                     let rows = controls(in: document)
                     #expect(rows.count > visible.count && document.bounds.height > collapsedHeight)
                     #expect(controller.panelFits)
-                    let fixed = root.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
+                    let fixed = detail.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden }
                     #expect(fixed.contains { $0.title == "保存设置" })
                     for control in fixed + rows {
                         let help = try #require(control.toolTip)
@@ -268,12 +275,17 @@ extension SettingsWindowTests {
                         }
                     }
                     for control in fixed {
-                        #expect(root.bounds.contains(control.frame) && !control.frame.intersects(body.frame))
+                        #expect(detail.bounds.contains(control.frame) && !control.frame.intersects(body.frame))
                     }
                     for control in rows {
                         let rect = control.convert(control.bounds, to: document)
                         #expect(!rect.isEmpty && document.bounds.contains(rect))
                         let parent = try #require(control.superview)
+                        if parent is SettingsRow {
+                            #expect(control.alignmentRect(forFrame: control.frame).midY == parent.bounds.midY)
+                            #expect(control.frame.height == control.intrinsicContentSize.height)
+                            if control is NSSwitch { #expect(control.frame.width == control.intrinsicContentSize.width) }
+                        }
                         let captions = parent.subviews.compactMap { $0 as? NSTextField }.filter { $0 !== control }
                         for caption in captions {
                             #expect(!caption.frame.intersects(control.frame))
@@ -306,8 +318,9 @@ extension SettingsWindowTests {
         defer { controller.close() }
         let window = try #require(controller.window)
         window.setContentSize(window.minSize)
-        let root = try #require(window.contentView)
-        let scroll = try #require(root.subviews.compactMap { $0 as? NSScrollView }.first)
+        let split = try #require(window.contentViewController as? NSSplitViewController)
+        let detail = try #require(split.splitViewItems.last?.viewController.view)
+        let scroll = try #require(detail.subviews.compactMap { $0 as? NSScrollView }.first)
         let document = try #require(scroll.documentView)
         let disclosure = try #require(document.subviews.first { $0.identifier?.rawValue == "settings-advanced" } as? NSButton)
         func findCap(in view: NSView) -> NSTextField? {
@@ -330,6 +343,63 @@ extension SettingsWindowTests {
         #expect(scroll.documentView === document && !cap.isHiddenOrHasHiddenAncestor)
         #expect(scroll.documentVisibleRect.contains(cap.convert(cap.bounds, to: document)))
         #expect(cap.stringValue == "abc" && controller.hasChanges)
+        #expect(!FileManager.default.fileExists(atPath: store.file.path))
+    }
+}
+
+extension SettingsWindowTests {
+    @Test func nativeTitleBarKeepsWindowControlsClearAndTracksEachPane() throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SettingsStore(file: directory.appendingPathComponent("settings.json"))
+        let controller = try SettingsWindowController(store: store)
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        let split = try #require(window.contentViewController as? NSSplitViewController)
+        let rail = try #require(split.splitViewItems.first)
+        let sidebar = rail.viewController.view
+        let brand = try #require(sidebar.subviews.first { $0 is BrandHeader })
+        let toolbar = try #require(window.toolbar)
+        #expect(rail.behavior == .sidebar && window.toolbarStyle == .unified)
+        #expect(window.titleVisibility == .visible && !window.titlebarAppearsTransparent)
+        #expect(toolbar.items.contains { $0.itemIdentifier == .toggleSidebar })
+        for size in [window.frame.size, window.minSize] {
+            window.setFrame(NSRect(origin: .zero, size: size), display: false)
+            for pane in SettingsPane.allCases {
+                controller.select(pane)
+                window.display()
+                #expect(window.title == pane.info.0)
+                let pageItems = toolbar.items.filter { $0.target === controller }
+                let expected: [String] = switch pane {
+                case .server: ["导入文件…", "粘贴配置码"]
+                case .display: ["推荐 60 帧设置"]
+                default: []
+                }
+                #expect(pageItems.map(\.label) == expected)
+                #expect(pageItems.allSatisfy { $0.action != nil && $0.toolTip?.isEmpty == false })
+                let logo = brand.convert(brand.bounds, to: nil)
+                #expect(window.contentLayoutRect.contains(logo))
+                for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                    let button = try #require(window.standardWindowButton(kind))
+                    let rect = button.convert(button.bounds, to: nil)
+                    #expect(rect.minY >= window.contentLayoutRect.maxY)
+                    #expect(rect.minY > logo.maxY)
+                    #expect(rect.minX > 10 && window.frame.height - rect.maxY > 10)
+                }
+            }
+        }
+        #expect(!controller.hasChanges)
+        controller.select(.display)
+        let preset = try #require(toolbar.items.first { $0.action == #selector(SettingsWindowController.prepare60FPS) })
+        let action = try #require(preset.action)
+        try #require(NSApp.sendAction(action, to: preset.target, from: preset))
+        for collapsed in [true, false] {
+            rail.isCollapsed = collapsed
+            window.display()
+            #expect(controller.panelFits && controller.hasChanges)
+            #expect(try controller.draft().display.maxFPS == 60)
+        }
         #expect(!FileManager.default.fileExists(atPath: store.file.path))
     }
 }

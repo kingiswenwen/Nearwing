@@ -1040,9 +1040,8 @@ extension WorkspaceTests {
         ui.layoutSubtreeIfNeeded()
         let nav = ui.navigation[0].frame
         #expect(ui.scroll.isHidden && ui.header.isHidden)
-        let rail = try #require(preferences.window?.contentView?.subviews.first { view in
-            view.subviews.contains { $0 is BrandHeader }
-        })
+        let split = try #require(preferences.window?.contentViewController as? NSSplitViewController)
+        let rail = try #require(split.splitViewItems.first?.viewController.view)
         let panes = rail.subviews.compactMap { $0 as? WorkspaceButton }
         #expect(panes.count == SettingsPane.allCases.count)
         for pane in panes {
@@ -1164,5 +1163,126 @@ extension WorkspaceTests {
         ui.incoming.performClick(nil)
         #expect(ui.incoming.title == "查看来访请求" && opened == 1)
         #expect(try store.load() == settings)
+    }
+}
+
+extension WorkspaceTests {
+    // Measure the actual painted line. An oversized AppKit edit rect can be
+    // perfectly centered while its placeholder and insertion point hug the top.
+    private func inkOffset(in field: NSTextField) throws -> CGFloat {
+        let image = try #require(field.bitmapImageRepForCachingDisplay(in: field.bounds))
+        field.effectiveAppearance.performAsCurrentDrawingAppearance {
+            field.cacheDisplay(in: field.bounds, to: image)
+        }
+        let scale = CGFloat(image.pixelsHigh) / field.bounds.height
+        let inset = Int(12 * scale)
+        var rows = IndexSet()
+        for y in Int(3 * scale)..<(image.pixelsHigh - Int(3 * scale)) {
+            // A sample in the empty trailing area accounts for both appearances.
+            let background = try #require(image.colorAt(x: image.pixelsWide - inset, y: y))
+            var hits = 0
+            for x in inset..<Int(108 * scale) {
+                guard let ink = image.colorAt(x: x, y: y),
+                      abs(ink.greenComponent - background.greenComponent) > 0.15 else { continue }
+                hits += 1
+                if hits == 3 { rows.insert(y); break }
+            }
+        }
+        let top = try #require(rows.first)
+        let bottom = try #require(rows.last)
+        return CGFloat(top + bottom + 1 - image.pixelsHigh) / (2 * scale)
+    }
+
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func deviceEntryStaysCenteredWhileEditingAndSwitchingPages(appearance: NSAppearance.Name) throws {
+        _ = NSApplication.shared
+        let store = freshStore()
+        defer { try? FileManager.default.removeItem(at: store.file.deletingLastPathComponent()) }
+        var settings = try store.load()
+        settings.server = publicProfile()
+        settings.access.files = true
+        try store.save(settings)
+        let home = try HomeWindowController(store: store)
+        defer { home.close() }
+        let ui = home.workspace
+        let field = ui.deviceID
+        let window = try #require(home.window)
+        window.appearance = NSAppearance(named: appearance)
+        for size in [WorkspaceView.initialSize, window.minSize] {
+            window.setContentSize(size)
+            for page in [WorkspacePage.desktop, .transfer] {
+                home.select(page)
+                window.makeFirstResponder(nil)
+                field.stringValue = ""
+                window.display()
+                if page == .desktop {
+                    #expect(field.frame.midY == ui.primary.frame.midY)
+                    #expect(field.frame.midY == ui.direct.frame.midY)
+                }
+                let empty = try inkOffset(in: field)
+                #expect(abs(empty) <= 1.5)
+                try #require(window.makeFirstResponder(field))
+                let editor = try #require(field.currentEditor() as? NSTextView)
+                let line = field.convert(editor.visibleRect, from: editor)
+                #expect(abs(line.midY - field.bounds.midY) <= 0.5)
+                #expect(line.minX >= 8 && field.bounds.maxX - line.maxX >= 8)
+                #expect(abs(try inkOffset(in: field) - empty) <= 1)
+                let text = "123 456 789"
+                editor.insertText(text, replacementRange: .init(location: NSNotFound, length: 0))
+                let typed = try inkOffset(in: field)
+                #expect(abs(typed) <= 1.5)
+                editor.selectAll(nil)
+                #expect(editor.selectedRange().length == text.utf16.count)
+                #expect(field.convert(editor.visibleRect, from: editor).midY == line.midY)
+                window.makeFirstResponder(nil)
+                #expect(field.stringValue == text)
+                #expect(abs(try inkOffset(in: field) - typed) <= 1)
+            }
+        }
+    }
+
+    @Test func passwordAndCodeUseNativeSecureFieldsAtTheirFittingHeight() throws {
+        _ = NSApplication.shared
+        let alert = NSAlert()
+        for second in [false, true] {
+            let field = AuthenticationPrompt.credentialField(second: second)
+            alert.accessoryView = field
+            alert.layout()
+            #expect(field.cell is NSSecureTextFieldCell)
+            #expect(field.bounds.height == field.intrinsicContentSize.height)
+            #expect(abs(try inkOffset(in: field)) <= 1.5)
+            alert.accessoryView = nil
+        }
+        alert.window.close()
+    }
+
+    @Test func deviceHeaderAndRowsShareColumnsAtMinimumWidth() throws {
+        _ = NSApplication.shared
+        let store = freshStore()
+        defer { try? FileManager.default.removeItem(at: store.file.deletingLastPathComponent()) }
+        var settings = try store.load()
+        settings.server = publicProfile()
+        try store.save(settings)
+        let book = DeviceBook(store: store, server: settings.server)
+        for index in 1...4 { try book.add(Device(id: "10000000\(index)", alias: "收藏 \(index)")) }
+        let home = try HomeWindowController(store: store)
+        defer { home.close() }
+        let window = try #require(home.window)
+        let ui = home.workspace
+        for size in [window.minSize, WorkspaceView.initialSize] {
+            window.setContentSize(size)
+            window.display()
+            let row = try #require(ui.table.view(atColumn: 0, row: 0, makeIfNecessary: true) as? DeviceCell)
+            row.layoutSubtreeIfNeeded()
+            let columns = ui.header.subviews.compactMap { $0 as? NSTextField }
+            for (heading, value) in [("在线状态", row.status), ("设备配对", row.pairing), ("最近连接", row.recent)] {
+                let label = try #require(columns.first { $0.stringValue == heading })
+                let start = label.convert(label.bounds, to: ui).minX
+                #expect(abs(start - value.convert(value.bounds, to: ui).minX) <= 0.5)
+            }
+            #expect(ui.scroll.contentSize.height >= 4 * ui.table.rowHeight)
+            #expect(row.more.imagePosition == .imageTrailing && row.more.imageHugsTitle)
+            #expect(ui.permissions.imageHugsTitle && ui.direct.imageHugsTitle)
+        }
     }
 }

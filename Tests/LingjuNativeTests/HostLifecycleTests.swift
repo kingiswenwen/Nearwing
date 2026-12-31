@@ -2445,6 +2445,9 @@ extension HostLifecycleTests {
                 // Decorative symbols and read-only labels still take part in the geometry check.
                 guard control is NSButton || control is NSSegmentedControl || (control as? NSTextField)?.isEditable == true
                 else { continue }
+                if let input = control as? NSTextField, input.isEditable {
+                    #expect(input.bounds.height == input.intrinsicContentSize.height)
+                }
                 let hint = try #require(control.toolTip)
                 #expect(!hint.isEmpty && control.accessibilityHelp() == hint)
                 if let segments = control as? NSSegmentedControl {
