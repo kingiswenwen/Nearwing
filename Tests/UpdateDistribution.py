@@ -28,6 +28,8 @@ SETTINGS = {
 def validate_settings(info):
     if "NearwingDevelopment" in info or info.get("CFBundleIdentifier") != "com.nearwing.desktop":
         raise ValueError("Updates are only available for the release application")
+    if "NearWingDistribution" in info and info["NearWingDistribution"] != "github":
+        raise ValueError("Unknown update distribution")
     for name, value in SETTINGS.items():
         if type(info.get(name)) is not type(value) or info[name] != value:
             raise ValueError(f"Invalid update setting: {name}")
@@ -75,15 +77,26 @@ def prepare():
     print("Verified Sparkle", VERSION, DIGEST)
 
 
-def embed(app, test=False):
+def embed(app, test=False, *, independent=False):
     if app.name != "NearWing.app" or app.parent.parent != Path(".build/verified") or app.resolve() != Path.cwd() / app:
         raise ValueError("Expected a fresh release staging directory")
     contents = app / "Contents"
     plist = contents / "Info.plist"
     info = plistlib.loads(plist.read_bytes())
+    if ("NearwingDevelopment" in info or "NearWingDistribution" in info
+            or info.get("CFBundleIdentifier") != "com.nearwing.desktop"):
+        raise ValueError("Expected fresh public application metadata")
     info.update(SETTINGS)
     signing = os.environ.get("NEARWING_SIGN_IDENTITY") or "-"
-    if test:
+    if independent:
+        if test or signing != "-":
+            raise ValueError("The GitHub channel requires a local signature and a publishing key")
+        # An independent build has no Apple publisher identity. Always embed
+        # the public key for the account that will sign the archive and feed.
+        public = subprocess.check_output(
+            [SPARKLE / "bin/generate_keys", "--account", KEY_ACCOUNT, "-p"], text=True)
+        info["NearWingDistribution"] = "github"
+    elif test:
         if signing != "-":
             raise ValueError("The local update test does not use any signing identities")
         # No private key leaves CryptoKit. This bundle is never distributed.
@@ -120,8 +133,8 @@ def embed(app, test=False):
 if __name__ == "__main__":
     if sys.argv[1:] == ["prepare"]:
         prepare()
-    elif len(sys.argv) == 3 and sys.argv[1] in ("embed", "test-embed"):
-        embed(Path(sys.argv[2]), test=sys.argv[1] == "test-embed")
+    elif len(sys.argv) == 3 and sys.argv[1] in ("embed", "github-embed", "test-embed"):
+        embed(Path(sys.argv[2]), test=sys.argv[1] == "test-embed", independent=sys.argv[1] == "github-embed")
     elif len(sys.argv) == 3 and sys.argv[1] == "test-package":
         from BundleArchive import package
         candidate = Path(sys.argv[2])
@@ -131,4 +144,4 @@ if __name__ == "__main__":
         validate_settings(plistlib.loads((candidate / "Contents/Info.plist").read_bytes()))
         package(candidate)
     else:
-        raise SystemExit("Use prepare, embed, test-embed or test-package")
+        raise SystemExit("Use prepare, embed, github-embed, test-embed or test-package")

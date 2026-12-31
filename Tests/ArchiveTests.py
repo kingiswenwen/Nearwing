@@ -4,6 +4,7 @@ import hashlib
 import os
 import plistlib
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
@@ -18,27 +19,55 @@ from UpdateDistribution import SETTINGS, validate_settings
 
 class DistributionTests(TestCase):
     def plan(self, *arguments, valid=True):
-        # Ignore inherited MAKEFLAGS and channel overrides, including when
-        # package-test is itself invoked as part of a private build.
+        # Ignore inherited MAKEFLAGS and signing settings from package-test.
         result = subprocess.run(["make", "-nB", *arguments], cwd=Path(__file__).resolve().parents[1],
                                 env={"PATH": os.environ["PATH"]}, text=True, capture_output=True)
         self.assertEqual(result.returncode == 0, valid, result.stderr)
+        if not valid:
+            self.assertEqual(result.stdout, "", "Blocked combinations must stop before any recipe")
         return result.stdout
 
-    def test_updater_can_only_ship_with_a_signed_release(self):
-        for flags in ([], ["NEARWING_PRIVATE_DEVELOPMENT=1"], ["NEARWING_CHANNEL=development"]):
-            self.assertNotIn("-framework Sparkle", self.plan("package", *flags))
+    def test_local_and_developer_id_builds_keep_distinct_update_channels(self):
+        self.assertNotIn("-framework Sparkle", self.plan("package"))
         signed = self.plan("package", "NEARWING_SIGN_IDENTITY=Distribution")
         self.assertIn("-D NEARWING_SPARKLE", signed)
         self.assertIn("UpdateDistribution.py embed", signed)
+        self.assertNotIn("github-embed", signed)
+        self.assertEqual(signed.count('codesign --force --sign "Distribution" --options runtime --timestamp'), 2)
         self.assertNotIn("test-embed", signed)
         self.assertNotIn("NEARWING_UPDATE_SMOKE", signed)
         local = self.plan("update-check")
         self.assertIn("UpdateDistribution.py test-embed", local)
+        self.assertNotIn("github-embed", local)
         self.assertNotIn("BundleArchive.py publish", local)
         self.plan("update-check", "package", valid=False)
         self.plan("update-check", "NEARWING_PRIVATE_DEVELOPMENT=1", valid=False)
+        self.plan("update-check", "NEARWING_SIGN_IDENTITY=Distribution", valid=False)
         self.assertNotIn("swiftc", self.plan("update-feed"))
+
+    def test_github_build_embeds_the_publisher_key_without_resigning_sparkle(self):
+        for flags in ([], ["NEARWING_SIGN_IDENTITY="], ["NEARWING_SIGN_IDENTITY=-"]):
+            commands = self.plan("package", "NEARWING_GITHUB_BUILD=1", *flags)
+            self.assertIn("-D NEARWING_SPARKLE", commands)
+            self.assertIn("Tests/UpdateDistribution.py prepare", commands)
+            self.assertIn("Tests/UpdateDistribution.py github-embed", commands)
+            self.assertNotIn("Tests/UpdateDistribution.py embed", commands)
+            self.assertNotIn("test-embed", commands)
+            self.assertNotIn("generate_keys", commands)
+            self.assertNotIn("--timestamp", commands)
+            self.assertEqual(commands.count("codesign --force --sign"), 2)
+            self.assertRegex(commands, r'codesign --force --sign "-" --options runtime +\S+/Contents/Helpers/lingju-transport')
+            self.assertRegex(commands, r'github-embed (\S+/NearWing\.app)\ncodesign --force --sign - \1\n'
+                                       r'codesign --verify --deep --strict \1\n')
+            self.assertIn("Tests/BundleArchive.py dist/release/NearWing.app", commands)
+
+    def test_github_build_refuses_mixed_credentials_and_test_keys(self):
+        for conflict in ("NEARWING_SIGN_IDENTITY=Distribution", "NEARWING_PRIVATE_DEVELOPMENT=1",
+                         "NEARWING_CHANNEL=development", "update-key", "update-check"):
+            with self.subTest(conflict=conflict):
+                self.plan("package", "NEARWING_GITHUB_BUILD=1", conflict, valid=False)
+        self.plan("update-check", "NEARWING_GITHUB_BUILD=1", valid=False)
+        self.plan("package", "NEARWING_GITHUB_BUILD=yes", valid=False)
 
     def test_update_channel_requires_all_publication_settings(self):
         settings = dict(SETTINGS, CFBundleIdentifier="com.nearwing.desktop",
@@ -65,25 +94,49 @@ class DistributionTests(TestCase):
             self.assertNotIn("PrivateSign.py", commands)
             self.assertNotRegex(commands, r"Near[Ww]ing-B[0-9]")
 
-    def test_development_uses_the_shared_icon_with_separate_metadata_and_signing(self):
-        for setting in ("NEARWING_PRIVATE_DEVELOPMENT=1", "NEARWING_CHANNEL=development"):
-            commands = self.plan("package", setting)
-            self.assertIn("Tests/BundleArchive.py dist/NearWing.app", commands)
-            self.assertNotRegex(commands, r"Near[Ww]ing-B[0-9]")
-            self.assertIn("App/BuildDevelopment.swift", commands)
-            self.assertIn("cp .build/development/Info.plist ", commands)
-            icons = ".build/Nearwing.bundle/Contents/Resources"
-            self.assertIn(f"cp {icons}/Nearwing.icns {icons}/Assets.car ", commands)
-            self.assertEqual(commands.count("actool --compile"), 1)
-            self.assertNotIn("development/Resources", commands)
-            self.assertNotIn("development/Nearwing.icon", commands)
-            private = setting == "NEARWING_PRIVATE_DEVELOPMENT=1"
-            self.assertEqual(commands.count("Tests/PrivateSign.py "), 2 if private else 0)
-            if private:
-                self.assertNotIn("codesign --force", commands)
-        self.assertIn('test "development" = development', self.plan("deliver"))
+    def test_retired_builds_and_delivery_stop_before_any_recipe(self):
+        for target in ("app", "package", "dmg", "deliver", "release-check", "github-release"):
+            for setting in ("NEARWING_PRIVATE_DEVELOPMENT=1", "NEARWING_CHANNEL=development"):
+                with self.subTest(target=target, setting=setting):
+                    self.plan(target, setting, valid=False)
+        self.plan("deliver", valid=False)
+        self.plan("package", "deliver", valid=False)
         self.plan("package", "NEARWING_CHANNEL=release", "NEARWING_PRIVATE_DEVELOPMENT=1", valid=False)
         self.plan("package", "NEARWING_PRIVATE_DEVELOPMENT=yes", valid=False)
+
+    def test_retired_scripts_exit_without_signing_or_installing(self):
+        with TemporaryDirectory() as temp:
+            for name, argument in (("PrivateSign.py", ".build/verified/NearWing.app"), ("Deliver.py", "deliver")):
+                with self.subTest(name=name):
+                    script = Path(__file__).resolve().with_name(name)
+                    result = subprocess.run([sys.executable, "-B", script, argument], cwd=temp,
+                                            env={"PATH": temp, "HOME": temp, "NEARWING_ZIP_DIR": temp},
+                                            capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("retired", result.stderr)
+                    self.assertEqual(list(Path(temp).iterdir()), [])
+
+    def test_public_release_commands_must_run_alone(self):
+        for target, action in (("github-release", "publish"), ("release-check", "check")):
+            with self.subTest(target=target):
+                self.assertEqual(self.plan(target).splitlines(), [f"python3 -B Tests/PublicRelease.py {action}"])
+                self.plan("package", target, valid=False)
+                self.plan(target, "release", valid=False)
+                self.plan(target, "update-check", valid=False)
+        self.plan("release-check", "github-release", valid=False)
+        self.assertIn("python3 -B Tests/PublicReleaseTests.py", self.plan("package-test"))
+
+    def test_local_commands_never_publish_or_install(self):
+        self.assertIn("Tests/ReleaseSmoke.swift", self.plan("release"))
+        for target in ("check", "release", "package", "dmg", "update-check"):
+            with self.subTest(target=target):
+                commands = self.plan(target)
+                self.assertNotIn("Tests/PublicRelease.py", commands)
+                self.assertNotIn("Tests/Deliver.py", commands)
+                self.assertNotIn("Tests/PrivateSign.py", commands)
+                self.assertNotIn("/usr/bin/open", commands)
+        self.assertEqual(self.plan("open-latest").splitlines(),
+                         ['target="$(python3 -B Tests/Deliver.py latest)" && /usr/bin/open "$target"'])
 
     def test_channel_output_directories_cannot_be_swapped(self):
         release = Path("dist/release/NearWing.app")

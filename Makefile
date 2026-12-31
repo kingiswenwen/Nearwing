@@ -4,6 +4,44 @@ export DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 endif
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 export MACOSX_DEPLOYMENT_TARGET := 14.0
+
+ifneq ($(filter deliver,$(MAKECMDGOALS)),)
+$(error Private installation has been retired. No application will be installed)
+endif
+NEARWING_PRIVATE_DEVELOPMENT ?= 0
+NEARWING_CHANNEL ?= release
+ifneq ($(NEARWING_PRIVATE_DEVELOPMENT):$(NEARWING_CHANNEL),0:release)
+$(error Private builds have been retired. Use the default release channel)
+endif
+NEARWING_GITHUB_BUILD ?= 0
+ifeq ($(NEARWING_GITHUB_BUILD),1)
+ifneq ($(strip $(NEARWING_SIGN_IDENTITY)),)
+ifneq ($(NEARWING_SIGN_IDENTITY),-)
+$(error GitHub builds cannot use a signing identity)
+endif
+endif
+ifneq ($(filter update-check update-key,$(MAKECMDGOALS)),)
+$(error GitHub builds cannot run update-check or generate update keys)
+endif
+override NEARWING_SIGN_IDENTITY := -
+else ifneq ($(NEARWING_GITHUB_BUILD),0)
+$(error NEARWING_GITHUB_BUILD must be 0 or 1)
+endif
+
+# Keep publication separate from local targets, including the existing
+# "release" smoke test. Reject mixed invocations before running any recipe.
+ifneq ($(filter github-release release-check,$(MAKECMDGOALS)),)
+ifneq ($(words $(MAKECMDGOALS)),1)
+$(error Run github-release or release-check alone)
+endif
+.PHONY: release-check github-release
+release-check:
+	python3 -B Tests/PublicRelease.py check
+
+github-release:
+	python3 -B Tests/PublicRelease.py publish
+
+else
 CARGO := cargo
 ARCHIVE := Core/target/release/liblingju_core.a
 SMOKE := .build/lingju-release-smoke
@@ -63,51 +101,19 @@ memory: test release
 
 # Assemble outside dist. Publish a signed, verified build atomically so the
 # last working version is available throughout compilation and on failure.
-# All channels use the same installed name and icon. Keep output directories,
-# signed channel metadata, and signing requirements separate.
-NEARWING_PRIVATE_DEVELOPMENT ?= 0
-ifeq ($(NEARWING_PRIVATE_DEVELOPMENT),1)
-NEARWING_CHANNEL ?= development
-else ifneq ($(NEARWING_PRIVATE_DEVELOPMENT),0)
-$(error NEARWING_PRIVATE_DEVELOPMENT must be 0 or 1)
-endif
-ifneq ($(filter deliver,$(MAKECMDGOALS)),)
-NEARWING_CHANNEL ?= development
-endif
-NEARWING_CHANNEL ?= release
 APP_NAME := NearWing.app
-ifeq ($(NEARWING_CHANNEL),development)
-APP_METADATA := .build/development/Info.plist
-DIST_ROOT := dist
-else ifeq ($(NEARWING_CHANNEL),release)
 APP_METADATA := App/Info.plist
 DIST_ROOT := dist/release
-else
-$(error NEARWING_CHANNEL must be development or release)
-endif
 # Never inherit an embedded framework from an earlier publication. Swapping
 # a release can leave the previous app at the source path.
-ifeq ($(NEARWING_CHANNEL),release)
 APP := .build/verified/$(shell uuidgen)/$(APP_NAME)
-else
-APP := .build/verified/$(APP_NAME)
-endif
 PUBLISHED := $(DIST_ROOT)/$(APP_NAME)
 # Choose a local signing identity at build time. No certificate or key in source.
 NEARWING_SIGN_IDENTITY ?= -
-# Explicit private two-Mac builds only. The public signing certificate
-# identifies its owner. Never select it for normal builds or distribution.
-ifeq ($(NEARWING_PRIVATE_DEVELOPMENT),1)
-ifneq ($(NEARWING_CHANNEL),development)
-$(error Apple Development signing is for private development builds only)
-endif
-SIGN_NEARWING = python3 -B Tests/PrivateSign.py
-else
 SIGN_NEARWING = codesign --force --sign "$(NEARWING_SIGN_IDENTITY)" --options runtime $(if $(filter -,$(NEARWING_SIGN_IDENTITY)),,--timestamp)
-endif
-# Developer ID releases carry the signed update channel. Ad hoc and
-# private builds never poll a public feed. The integration target
-# uses a disposable verification key and cannot publish to dist.
+# Developer ID and explicit GitHub builds carry the signed update feed.
+# Ordinary local builds stay offline. The integration target uses a
+# disposable verification key and cannot publish to dist.
 SPARKLE_DIR := .build/sparkle/2.11.2
 override ENABLE_UPDATER := 0
 override UPDATE_TEST := $(filter update-check,$(MAKECMDGOALS))
@@ -119,10 +125,10 @@ ifneq ($(NEARWING_CHANNEL):$(NEARWING_SIGN_IDENTITY),release:-)
 $(error The update harness requires a local release build with no signing identity)
 endif
 override ENABLE_UPDATER := 1
-else ifeq ($(NEARWING_CHANNEL),release)
-ifneq ($(NEARWING_SIGN_IDENTITY),-)
+else ifeq ($(NEARWING_GITHUB_BUILD),1)
 override ENABLE_UPDATER := 1
-endif
+else ifneq ($(NEARWING_SIGN_IDENTITY),-)
+override ENABLE_UPDATER := 1
 endif
 ifeq ($(ENABLE_UPDATER),1)
 UPDATE_FLAGS := -D NEARWING_SPARKLE -F $(SPARKLE_DIR) -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks
@@ -164,9 +170,6 @@ BRAND := .build/Nearwing-Brand
 	test "$$(plutil -extract CFBundleIconName raw .build/icon-info.plist)" = Nearwing
 	xcrun swift -swift-version 6 -warnings-as-errors App/BuildIcon.swift "$(CURDIR)/$(ICON_BUNDLE)" "$(CURDIR)/App/Brand" "$(CURDIR)/$(BRAND)"
 	touch $@
-
-.build/development/Info.plist: App/BuildDevelopment.swift App/Info.plist Makefile
-	xcrun swift -swift-version 6 -warnings-as-errors App/BuildDevelopment.swift "$(CURDIR)/$(@D)"
 
 .PHONY: brand
 brand: .build/nearwing-icon.ready
@@ -238,6 +241,9 @@ app: release transport .build/nearwing-icon.ready $(APP_METADATA)
 ifneq ($(UPDATE_TEST),)
 	python3 -B Tests/UpdateDistribution.py test-embed $(APP)
 	codesign --force --sign - $(APP)
+else ifeq ($(NEARWING_GITHUB_BUILD),1)
+	python3 -B Tests/UpdateDistribution.py github-embed $(APP)
+	codesign --force --sign - $(APP)
 else
 ifeq ($(ENABLE_UPDATER),1)
 	NEARWING_SIGN_IDENTITY="$(NEARWING_SIGN_IDENTITY)" python3 -B Tests/UpdateDistribution.py embed $(APP)
@@ -253,20 +259,17 @@ else
 	python3 -B Tests/BundleArchive.py publish $(APP) $(PUBLISHED)
 endif
 
-.PHONY: package package-test deliver open-latest
+.PHONY: package package-test open-latest
 package-test:
 	python3 -B Tests/ArchiveTests.py
 	python3 -B Tests/DeliveryTests.py
 	python3 -B Tests/UpdateFeedTests.py
+	python3 -B Tests/PublicReleaseTests.py
 
 package: app package-test brand
 	python3 -B Tests/BundleArchive.py $(PUBLISHED)
 
-# Deliver the exact package already tested, without rebuilding or re-signing it.
-deliver: package-test
-	test "$(NEARWING_CHANNEL)" = development
-	python3 -B Tests/Deliver.py deliver
-
+# Only open the previously verified installation. Never install a local build.
 open-latest:
 	@target="$$(python3 -B Tests/Deliver.py latest)" && /usr/bin/open "$$target"
 
@@ -453,3 +456,5 @@ peer-check: release transport
 		Sources/LingjuNative/*.swift Tests/PeerSmoke.swift $(ARCHIVE) $(MEDIA_LIBS) -lc++ \
 		-Xlinker -dead_strip -o $(PEER_LAB)/MacOS/NearwingPeerCheck
 	python3 -B Tests/CheckPeers.py $(PEER_LAB)/MacOS/NearwingPeerCheck
+
+endif # local targets

@@ -7,10 +7,11 @@ import plistlib
 import subprocess
 import tempfile
 from unittest import TestCase, main, skipUnless
-from unittest.mock import patch
+from unittest.mock import call, patch
 from zipfile import ZipFile
 
 import UpdateFeed as feed
+import UpdateDistribution as distribution
 from UpdateDistribution import SETTINGS
 
 BIN = feed.SPARKLE.resolve() / "bin"
@@ -70,6 +71,80 @@ class UpdateFeedTests(TestCase):
             run.assert_not_called()
             self.assertEqual(self.output.read_bytes(), b"previous")
 
+    def test_independent_embed_only_uses_the_publishing_account(self):
+        staged = Path(".build/verified/fixture/NearWing.app")
+        plist = staged / "Contents/Info.plist"
+        plist.parent.mkdir(parents=True)
+        info = {"CFBundleIdentifier": self.info["CFBundleIdentifier"]}
+        plist.write_bytes(plistlib.dumps(info))
+        expected = self.info["SUPublicEDKey"]
+        env = {"NEARWING_SIGN_IDENTITY": "-", "NEARWING_UPDATE_PUBLIC_KEY": "ignored"}
+        with patch.dict(os.environ, env), patch.object(distribution, "run") as run, \
+                patch.object(distribution.shutil, "copyfile"), \
+                patch.object(distribution.subprocess, "check_output", return_value=expected + "\n") as lookup:
+            distribution.embed(staged, independent=True)
+            lookup.assert_called_once_with(
+                [feed.SPARKLE / "bin/generate_keys", "--account", feed.KEY_ACCOUNT, "-p"], text=True)
+            self.assertFalse(any("--sign" in action.args for action in run.call_args_list))
+        self.assertEqual(plistlib.loads(plist.read_bytes()),
+                         dict(info, **SETTINGS, NearWingDistribution="github", SUPublicEDKey=expected))
+
+    def test_independent_embed_never_substitutes_test_or_external_keys(self):
+        app = Path(".build/verified/fixture/NearWing.app")
+        plist = app / "Contents/Info.plist"
+        plist.parent.mkdir(parents=True)
+        info = {"CFBundleIdentifier": self.info["CFBundleIdentifier"]}
+        with patch.dict(os.environ, {"NEARWING_SIGN_IDENTITY": "-", "NEARWING_UPDATE_PUBLIC_KEY": self.info["SUPublicEDKey"]}), \
+                patch.object(distribution.subprocess, "check_output", return_value="") as lookup:
+            for marker in (dict(NearwingDevelopment=True), dict(NearWingDistribution="github")):
+                plist.write_bytes(plistlib.dumps(dict(info, **marker)))
+                with self.assertRaises(ValueError):
+                    distribution.embed(app, independent=True)
+            plist.write_bytes(plistlib.dumps(info))
+            with self.assertRaises(ValueError):
+                distribution.embed(app, test=True, independent=True)
+            with patch.dict(os.environ, {"NEARWING_SIGN_IDENTITY": "Distribution"}), self.assertRaises(ValueError):
+                distribution.embed(app, independent=True)
+            lookup.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "verification key"):
+                distribution.embed(app, independent=True)
+            lookup.assert_called_once()
+            self.assertEqual(plistlib.loads(plist.read_bytes()), info)
+
+    def test_independent_requires_the_marker_and_complete_signed_updates(self):
+        for change in ({}, {"NearWingDistribution": "test"}, {"NearWingDistribution": "github", "NearwingDevelopment": True},
+                       {"NearWingDistribution": "github", "SURequireSignedFeed": False},
+                       {"NearWingDistribution": "github", "SUVerifyUpdateBeforeExtraction": False},
+                       {"NearWingDistribution": "github", "SUPublicEDKey": ""}):
+            self.plist.write_bytes(plistlib.dumps(dict(self.info, **change)))
+            with self.subTest(change=change), patch.object(feed, "signing_team") as team:
+                with self.assertRaises(ValueError):
+                    feed.check_distribution(self.app, independent=True)
+                team.assert_not_called()
+        self.info["NearWingDistribution"] = "github"
+        self.package()
+        with patch.object(feed, "tool") as run, self.assertRaisesRegex(ValueError, "channel"):
+            feed.generate()
+        run.assert_not_called()
+
+    def test_independent_checks_both_adhoc_signatures_without_stapling(self):
+        self.plist.write_bytes(plistlib.dumps(dict(self.info, NearWingDistribution="github")))
+        helper = self.app / "Contents/Helpers/lingju-transport"
+        with patch.object(feed, "signing_team", return_value=None) as team, patch.object(feed, "tool") as run:
+            feed.check_distribution(self.app, independent=True)
+            self.assertEqual(team.call_args_list, [call(self.app), call(helper)])
+            self.assertEqual(run.call_args_list, [
+                call("/usr/bin/codesign", "--verify", "--strict", "--deep", target)
+                for target in (self.app, helper)])
+        for teams in ([b"EXAMPLE123"], [None, b"EXAMPLE123"], [ValueError("Apple Development")]):
+            with patch.object(feed, "signing_team", side_effect=teams), patch.object(feed, "tool"), \
+                    self.assertRaises(ValueError):
+                feed.check_distribution(self.app, independent=True)
+        with patch.object(feed, "signing_team", return_value=None), \
+                patch.object(feed, "tool", side_effect=[b"", ValueError("invalid signature")]), \
+                self.assertRaisesRegex(ValueError, "invalid signature"):
+            feed.check_distribution(self.app, independent=True)
+
     def test_ad_hoc_or_unnotarized_zip_never_reaches_signing(self):
         with patch.object(feed, "signing_team", return_value=None), patch.object(feed, "prepare") as prepare:
             with self.assertRaisesRegex(ValueError, "Developer ID"):
@@ -93,13 +168,18 @@ class UpdateFeedTests(TestCase):
         def mock_key(program, *args):
             return real_tool(program, *args) if program == "/usr/bin/ditto" else b"wrong"
 
-        with patch.object(feed, "check_distribution"), patch.object(feed, "prepare"), \
-                patch.object(feed, "validate_bundle"), patch.object(feed, "tool", side_effect=mock_key) as run:
-            with self.assertRaisesRegex(ValueError, "signing key"):
-                feed.generate()
-            self.assertEqual(run.call_args_list[-1].args,
-                             (feed.SPARKLE / "bin/generate_keys", "--account", feed.KEY_ACCOUNT, "-p"))
-            self.assertEqual(self.output.read_bytes(), b"previous")
+        for independent in (False, True):
+            if independent:
+                self.info["NearWingDistribution"] = "github"
+                self.package()
+            with patch.object(feed, "check_distribution") as check, patch.object(feed, "prepare"), \
+                    patch.object(feed, "validate_bundle"), patch.object(feed, "tool", side_effect=mock_key) as run:
+                with self.assertRaisesRegex(ValueError, "signing key"):
+                    feed.generate(independent=independent)
+                self.assertEqual(check.call_args.kwargs, {"independent": independent})
+                self.assertEqual(run.call_args_list[-1].args,
+                                 (feed.SPARKLE / "bin/generate_keys", "--account", feed.KEY_ACCOUNT, "-p"))
+                self.assertEqual(self.output.read_bytes(), b"previous")
 
     @skipUnless((BIN / "generate_appcast").is_file(), "Run make sparkle first for the integration case")
     def test_sparkle_signs_only_current_archive_and_rejects_tampering(self):
@@ -131,22 +211,26 @@ class UpdateFeedTests(TestCase):
 
         with patch.object(feed, "check_distribution"), patch.object(feed, "prepare"), \
                 patch.object(feed, "validate_bundle"), patch.object(feed, "tool", sign_locally):
-            with patch("builtins.print"):
-                feed.generate()
-            self.assertIn("https://github.com/kingiswenwen/Nearwing/releases/download/v0.18.0-build72/NearWing.zip",
-                          self.output.read_text())
-            self.assertEqual(unrelated.read_bytes(), b"leave intact")
-            for change in (dict(CFBundleIdentifier="different"), dict(CFBundleVersion="73")):
-                with self.assertRaisesRegex(ValueError, "mismatch"):
-                    feed.check_feed(self.output, self.archive, dict(self.info, **change))
-            content = self.archive.read_bytes()
-            self.archive.write_bytes(b"X" + content[1:])
-            with self.assertRaisesRegex(ValueError, "sign_update failed"):
-                feed.check_feed(self.output, self.archive, self.info)
-            self.archive.write_bytes(content)
-            self.output.write_bytes(self.output.read_bytes().replace(b"NearWing.zip", b"Untrusted.zip"))
-            with self.assertRaisesRegex(ValueError, "sign_update failed"):
-                feed.check_feed(self.output, self.archive, self.info)
+            for independent in (False, True):
+                if independent:
+                    self.info["NearWingDistribution"] = "github"
+                    self.package()
+                with patch("builtins.print"):
+                    feed.generate(independent=independent)
+                self.assertIn("https://github.com/kingiswenwen/Nearwing/releases/download/v0.18.0-build72/NearWing.zip",
+                              self.output.read_text())
+                self.assertEqual(unrelated.read_bytes(), b"leave intact")
+                for change in (dict(CFBundleIdentifier="different"), dict(CFBundleVersion="73")):
+                    with self.assertRaisesRegex(ValueError, "mismatch"):
+                        feed.check_feed(self.output, self.archive, dict(self.info, **change))
+                content = self.archive.read_bytes()
+                self.archive.write_bytes(b"X" + content[1:])
+                with self.assertRaisesRegex(ValueError, "sign_update failed"):
+                    feed.check_feed(self.output, self.archive, self.info)
+                self.archive.write_bytes(content)
+                self.output.write_bytes(self.output.read_bytes().replace(b"NearWing.zip", b"Untrusted.zip"))
+                with self.assertRaisesRegex(ValueError, "sign_update failed"):
+                    feed.check_feed(self.output, self.archive, self.info)
 
 
 if __name__ == "__main__":

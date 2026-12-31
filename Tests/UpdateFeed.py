@@ -1,10 +1,11 @@
-"""Prepare one signed public update from the final, notarized NearWing ZIP. Never upload."""
+"""Prepare a signed update from the final NearWing ZIP for one explicit channel. Never upload."""
 import os
 from pathlib import Path
 import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -31,14 +32,30 @@ def tool(*args):
     return result.stdout
 
 
-def check_distribution(app):
+def check_channel(info, independent):
+    validate_settings(info)
+    require(type(independent) is bool and ("NearWingDistribution" in info) == independent,
+            "Application distribution does not match the requested update channel")
+
+
+def check_distribution(app, *, stapled=True, independent=False):
+    check_channel(plistlib.loads((app / "Contents/Info.plist").read_bytes()), independent)
+    targets = (app, app / "Contents/Helpers/lingju-transport")
+    if independent:
+        # Both Mach-O signatures must be valid ad hoc signatures. Publisher
+        # authentication is provided by the mandatory signed Sparkle feed and ZIP.
+        for target in targets:
+            require(signing_team(target) is None, "Expected ad hoc signatures for GitHub distribution")
+            tool("/usr/bin/codesign", "--verify", "--strict", "--deep", target)
+        return
     team = signing_team(app)
     require(team and re.fullmatch(rb"[A-Z0-9]{10}", team),
             "A Developer ID Application signature is required for public updates")
     requirement = DEVELOPER_ID + f' and certificate leaf[subject.OU] = "{team.decode()}"'
-    for target in (app, app / "Contents/Helpers/lingju-transport"):
+    for target in targets:
         tool("/usr/bin/codesign", "--verify", "--strict", "--deep", "-R", requirement, target)
-    tool("/usr/bin/xcrun", "stapler", "validate", app)
+    if stapled:
+        tool("/usr/bin/xcrun", "stapler", "validate", app)
 
 
 def download_prefix(info):
@@ -69,13 +86,13 @@ def check_feed(path, archive, info):
     tool(signer, "--account", KEY_ACCOUNT, "--verify", archive, signature)
 
 
-def generate():
+def generate(*, independent=False):
     app = RELEASE / "NearWing.app"
     require(app.is_dir() and not app.is_symlink() and not RELEASE.is_symlink() and not RELEASE.parent.is_symlink(),
             "Missing or linked public NearWing.app")
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     check_output_directory(app, info)
-    validate_settings(info)
+    check_channel(info, independent)
     tag = release_tag(info)
     require(tag == release_tag(plistlib.loads(Path("App/Info.plist").read_bytes())), "Stale release build")
     archive = RELEASE / "NearWing.zip"
@@ -98,7 +115,7 @@ def generate():
             tool("/usr/bin/ditto", "-x", "-k", copy, extracted)
             installed = Path(extracted) / app.name
             require(verify_archive(copy, installed) == digest, "Unexpected extracted contents")
-            check_distribution(installed)
+            check_distribution(installed, independent=independent)
             prepare()
             validate_bundle(installed)
 
@@ -117,7 +134,9 @@ def generate():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--github"]):
+        raise SystemExit("Use UpdateFeed.py [--github]")
     try:
-        generate()
+        generate(independent=sys.argv[1:] == ["--github"])
     except (ValueError, OSError, subprocess.CalledProcessError, ET.ParseError) as error:
         raise SystemExit(str(error)) from None

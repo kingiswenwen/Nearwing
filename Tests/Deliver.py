@@ -1,4 +1,4 @@
-"""Explicit development delivery only. Ordinary builds never install or sync."""
+"""Open a verified existing install. Legacy migration is retained for fixture tests."""
 import hashlib
 import os
 from pathlib import Path
@@ -220,12 +220,9 @@ def latest(dist, apps):
 
 
 if __name__ == "__main__":
-    root, applications = Path.cwd() / "dist", Path.home() / "Applications"
     if sys.argv[1:] == ["latest"]:
-        print(latest(root, applications))
+        print(latest(Path.cwd() / "dist", Path.home() / "Applications"))
     elif sys.argv[1:] == ["deliver"]:
-        directory = os.environ.get("NEARWING_ZIP_DIR", "")
-        require(Path(directory).is_absolute(), "Set NEARWING_ZIP_DIR to the approved private ZIP folder")
-        deliver(root, applications, Path(directory), plistlib.loads(Path("App/Info.plist").read_bytes()))
+        raise SystemExit("Private installation has been retired. No application will be installed.")
     else:
-        raise SystemExit("Expected deliver or latest")
+        raise SystemExit("Expected latest")

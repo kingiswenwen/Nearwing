@@ -2,7 +2,7 @@
 
 用一台 Mac 查看或操作另一台已获授权的 Mac。可以按地址直连，也可以通过自选的 RustDesk 服务器按设备 ID 连接。支持收藏设备、切换屏幕、收发文本、单文件传输和共享系统声音。
 
-**0.18.0 · 构建 72**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
+**0.18.0 · 构建 73**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
@@ -13,21 +13,21 @@
 
 ## 安装与首次使用
 
-1. 在 Apple Silicon Mac 上按[源码构建](#从源码构建)步骤生成本机安装包。使用已有构建时，先确认来源可信，并核对与该版本一起提供的 SHA-256 校验值。
-2. 如已运行旧版，先结束连接并正常退出。打开 DMG，将应用拖入「应用程序」文件夹。使用 ZIP 时先解压，再移动其中的应用。只保留一份正在使用的应用，避免把权限授予旧副本。
+1. 从 [GitHub 最新版](https://github.com/kingiswenwen/Nearwing/releases/latest) 下载 [NearWing.zip](https://github.com/kingiswenwen/Nearwing/releases/latest/download/NearWing.zip) 与 [校验文件](https://github.com/kingiswenwen/Nearwing/releases/latest/download/NearWing.zip.sha256)。在下载目录执行 `shasum -a 256 -c NearWing.zip.sha256`，确认输出为 `OK`。
+2. 如已运行旧版，先结束连接、停止被控并正常退出。解压 ZIP，将 `NearWing.app` 移到「应用程序」文件夹。只保留一份正在使用的应用，避免把权限授予旧副本。
 3. 从「应用程序」打开 NearWing。可在「NearWing → 关于 NearWing」中核对版本和构建号。首次启动时可以直接关闭「使用指南」。以后可从侧栏或「帮助」菜单打开，也可以按 **⌘?**。如果 macOS 拦截了来历不明的副本，请停止安装，改用自己构建的版本。
 
-从文件名带构建号的旧版升级时，先核对新版签名、版本和配置。只移走已退出的旧应用，保留应用数据和钥匙串。如果 macOS 要求重新授权，请在系统设置中选择当前安装的 NearWing。
+**GitHub 独立版未使用 Apple Developer ID，也没有经过 Apple 公证。** macOS 可能阻止首次打开。请确认下载来源并遵守[系统安全提示](https://support.apple.com/zh-cn/102445)和设备管理策略。升级后可能需要重新授权录屏、键鼠或钥匙串访问。保留原有应用数据和钥匙串，勿重置设备身份。
 
 从早期预览版迁移时，先关闭旧版登录项并退出。首次打开新版，请在「被控设置」核对设备 ID，读取失败时请勿重置身份。检查系统权限后，按需重新添加登录项。
 
 ### 自动更新
 
-从构建 68 起，带正式更新渠道的版本支持自动安装。首次从旧版本升级，需要手动安装一次带更新功能的正式版。只推送 GitHub 源码不会触发升级。
+从旧私测版或本地自编包升级，需要手动安装一次 GitHub 独立版。以后在应用内选择「NearWing → 检查更新…」即可主动检查，包括未配置 ID 服务器的情况。按提示确认后由应用完成下载和安装。只有发布带签名的 GitHub Release 才会提供更新。
 
 - 选择「设置 → 通用 → 自动更新」。开启后，在已配置 ID 服务器的情况下，应用首次启动检查更新，之后运行期间约每 6 小时检查一次。清空服务器配置或关闭开关会停止后续自动检查。未配置时保持后台离线。已经验证并准备安装的更新仍会在退出时安装。
 - 更新清单由软件发布者签名。邻翼在后台下载并验证新版本，正常退出时安装，下次打开使用新版。正在使用远程桌面、收发文件、开启被控或有未保存设置时，更新程序不会主动重启应用。一直保持运行的 Mac 需要等到方便时正常退出。macOS 如需授权，按系统提示确认。
-- 正式版也可以从「NearWing → 检查更新…」主动检查。在更新提示中单独关闭自动下载后，邻翼只会检查和提醒。要恢复下载，可在「通用」关闭自动更新并保存，再开启并保存。临时签名的源码自编包和私测包没有正式更新渠道，会保留更新偏好并在设置中说明原因。
+- 在更新提示中单独关闭自动下载后，邻翼只会检查和提醒。要恢复下载，可在「通用」关闭自动更新并保存，再开启并保存。临时签名的源码自编包和私测包没有正式更新渠道，会保留更新偏好并在设置中说明原因。
 
 **全新安装默认离线，被控关闭。** 应用不预置服务器地址、设备身份或访问密码。清空服务器配置后，按 ID 连接会停用。手动直连和本机预览仍可使用。
 
@@ -140,7 +140,7 @@ make check transport-test bridge-test package
 
 构建产物在 `dist/release/`，包括 `NearWing.app`、`NearWing.zip` 和对应的 `.sha256` 文件。`make dmg` 还会生成 `NearWing.dmg` 和校验文件。默认使用本机临时签名，打包不会安装应用、上传文件或完成公证。可在归档所在目录核对当前构建的校验值。
 
-需要开发通道时，使用 `make NEARWING_CHANNEL=development package`。开发包位于 `dist/`。开发版和正式版使用相同的名称和图标，请按输出目录和签名区分。更新时按应用内的版本与构建号判断新旧。
+本机测试包没有线上更新通道。旧的私测打包、签名和安装命令已停用。请通过 GitHub Releases 获取带自动更新的独立版。
 
 ```sh
 shasum -a 256 -c NearWing.zip.sha256
@@ -157,15 +157,18 @@ shasum -a 256 -c NearWing.zip.sha256
 | `make dmg` | 生成并校验本地磁盘映像，首次运行会安装锁定的 Python 打包依赖到构建目录。 |
 | `make server-test` | 可选。使用 Docker Compose 检查部署模板和配置导出，不启动容器。 |
 
-### 为用户发布可自动安装的更新
+### 通过 GitHub Releases 发布更新
 
-1. 使用同一个 Developer ID Application 身份和同一对 Sparkle 发布密钥。首次在发布 Mac 执行 `make update-key`，由 Sparkle 在登录钥匙串中创建或查找专用密钥。安全备份私钥，切勿提交到仓库。后续构建仅查找已有公钥，独立构建机也可通过 `NEARWING_UPDATE_PUBLIC_KEY` 提供同一公钥。
-2. 递增 `App/Info.plist` 的 `CFBundleVersion`，保留原应用名和标识。在发布机执行 `make package NEARWING_SIGN_IDENTITY="Developer ID Application: …"`。这种构建自动链接 Sparkle、嵌入更新公钥并启用签名清单。应用中不包含发布私钥。
-3. 按 [Apple 公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)提交已签名的 ZIP，通过后执行 `xcrun stapler staple dist/release/NearWing.app`。使用 `python3 -B Tests/BundleArchive.py dist/release/NearWing.app` 将带公证票据的应用重新归档。此时不要重新编译或签名应用。
-4. 执行 `make update-feed`。脚本会核验应用、签名、公证和 ZIP 一致性，在发布机上使用钥匙串签署并验证清单与安装包，生成 `dist/release/appcast.xml`。该命令不会上传文件。
-5. 将最终 ZIP、对应的 `.sha256` 和 `appcast.xml` 一起放在同一个 GitHub Release，标签格式为 `v<版本>-build<构建号>`，例如 `v0.18.0-build72`。确认附件和对应源代码齐全后再设为最新正式版。客户端通过 [GitHub 最新发布附件](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)读取清单。使用其他仓库发布时，需要同步调整发布者的固定更新地址。
+NearWing 通过 [Sparkle](https://sparkle-project.org/documentation/) 读取 [GitHub 上的签名清单](https://github.com/kingiswenwen/Nearwing/releases/latest/download/appcast.xml)。独立版使用 macOS 本机签名，更新清单和每个 ZIP 必须通过 Sparkle 发布者签名验证。首次下载时请核对发布页、文件名与 SHA-256。
 
-自动安装使用 [Sparkle 的后台更新机制](https://sparkle-project.org/documentation/customization/)，只接受绑定当前应用、具有有效签名且构建号更高的应用 ZIP。私测证书、临时密钥包和未公证的安装包都不能用于公开更新。
+发布机需要 GitHub CLI 的仓库写入权限，以及登录钥匙串中 `com.nearwing.desktop.updates` 对应的原始 Sparkle 发布密钥。公钥的 SHA-256 指纹已固定在 [发布脚本](Tests/PublicRelease.py) 中。后续版本必须复用同一密钥，换机时请先恢复原密钥。切勿将私钥或账号凭据放入代码、日志或仓库。
+
+1. 递增 `App/Info.plist` 的 `CFBundleVersion`，完成回归，将对应源码推送到 `main`。保持本地工作区干净。
+2. 执行 `make release-check` 检查密钥、远端提交和版本号。此命令不会上传应用或创建发布。
+3. 执行 `make github-release`。默认构建 GitHub 独立版，不向 Apple 提交。脚本验证应用内容、更新来源、公钥和签名，将 `NearWing.zip`、`NearWing.zip.sha256`、`appcast.xml` 上传到 GitHub 草稿。回读比对成功后才会发布为最新版本，标签格式为 `v<版本>-build<构建号>`。
+4. 核对最新发布页面和命令返回的校验值。若中途停止，先检查 GitHub 草稿与已发布标签。不要手动发布残缺草稿、覆盖现有标签或重用已发布的构建号。
+
+`make package`、`make release` 和 `make update-feed` 都不会上传文件。若将来要启用 Developer ID 签名与 Apple 公证，需在发布机单独配置签名身份、公证凭据及 `NEARWING_DISTRIBUTION=developer-id`。独立版和 Developer ID 版均不向 Mac App Store 提交。
 
 ## 代码入口
 
