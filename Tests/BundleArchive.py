@@ -13,6 +13,34 @@ import unicodedata
 from zipfile import ZipFile
 
 from PackageCheck import verify
+from SparklePackage import FRAMEWORK, LINKS, has_updates
+
+
+# A symlink and a regular file containing the same target bytes must never
+# compare equal. Only the canonical layout of the release framework is valid.
+APP_LINKS = {f"Nearwing.app/Contents/{name}": target.encode() for name, target in LINKS.items()}
+
+
+def link_record(name, data):
+    if APP_LINKS.get(name) != data:
+        raise ValueError("Unexpected link or target")
+    return "symlink", data
+
+
+def validate_links(manifest, links, read_info):
+    if not links:
+        return
+    if links != APP_LINKS.keys():
+        raise ValueError("Incomplete Sparkle links")
+    for path in links:
+        if path.endswith("/Versions/Current"):
+            continue
+        target = f"Nearwing.app/Contents/{FRAMEWORK}/Versions/B/{PurePosixPath(path).name}"
+        if target not in manifest and not any(file.startswith(target + "/") for file in manifest):
+            raise ValueError("Missing Sparkle link destination")
+    metadata = "Nearwing.app/Contents/Info.plist"
+    if metadata not in manifest or not has_updates(plistlib.loads(read_info(metadata))):
+        raise ValueError("Unexpected Sparkle links in offline application")
 
 
 def file_record(data, mode):
@@ -28,14 +56,19 @@ def tree_manifest(app):
     if not valid_bundle_name(app.name) or not app.is_dir() or app.is_symlink():
         raise ValueError("Expected the local app bundle")
     manifest = {}
+    links = set()
     for child in sorted(app.rglob("*")):
+        name = child.relative_to(app.parent).as_posix()
         if child.is_symlink():
-            raise ValueError("Unexpected link")
+            manifest[name] = link_record(name, os.fsencode(os.readlink(child)))
+            links.add(name)
+            continue
         if child.is_dir():
             continue
         if not child.is_file():
             raise ValueError("Unexpected special file")
-        manifest[child.relative_to(app.parent).as_posix()] = file_record(child.read_bytes(), child.stat().st_mode)
+        manifest[name] = file_record(child.read_bytes(), child.stat().st_mode)
+    validate_links(manifest, links, lambda name: (app.parent / name).read_bytes())
     if not manifest:
         raise ValueError("Empty app")
     return manifest
@@ -43,6 +76,8 @@ def tree_manifest(app):
 
 def archive_manifest(path):
     seen = set()
+    links = set()
+    reserved = {item.casefold() for item in APP_LINKS}
     bundle_root = None
     manifest = {}
     with ZipFile(path) as archive:
@@ -54,11 +89,21 @@ def archive_manifest(path):
             if (not item.parts or not valid_bundle_name(item.parts[0]) or item.parts[0] != bundle_root
                     or ".." in item.parts
                     or "\\" in entry.filename or item.as_posix() != entry.filename.rstrip("/")
-                    or normalized in seen or stat.S_ISLNK(entry.external_attr >> 16)):
+                    or normalized in seen or entry.orig_filename != entry.filename
+                    or any(str(parent) in reserved for parent in PurePosixPath(normalized).parents)):
                 raise ValueError("Archive contains an unexpected or duplicate name")
             seen.add(normalized)
-            if not entry.is_dir():
-                manifest[item.as_posix()] = file_record(archive.read(entry), entry.external_attr >> 16)
+            mode = entry.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                if entry.is_dir() or entry.file_size > 64:
+                    raise ValueError("Invalid framework link")
+                manifest[item.as_posix()] = link_record(item.as_posix(), archive.read(entry))
+                links.add(item.as_posix())
+            elif stat.S_IFMT(mode) not in (0, stat.S_IFDIR if entry.is_dir() else stat.S_IFREG):
+                raise ValueError("Archive contains an unexpected file type")
+            elif not entry.is_dir():
+                manifest[item.as_posix()] = file_record(archive.read(entry), mode)
+        validate_links(manifest, links, archive.read)
     return manifest
 
 

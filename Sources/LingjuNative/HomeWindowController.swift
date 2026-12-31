@@ -42,6 +42,16 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
     private var transfer: TransferWindowController?
     var hasPreview: Bool { preview != nil }
 
+    // Update checks must not prompt, end a connection, or rebuild a closed
+    // main window. hasLiveSession includes a pending reconnect countdown.
+    var blocksUpdateRestart: Bool {
+        if viewer?.hasLiveSession == true || transfer?.targetID != nil
+            || settingsWindow?.hasChanges == true || inspector?.testing == true
+            || preview?.blocksUpdateRestart == true { return true }
+        return [mounted?.window, viewer?.window, transfer?.window, settingsWindow?.window]
+            .contains { $0?.attachedSheet != nil }
+    }
+
     init(store: SettingsStore, pairLookup: PairLookup? = nil) throws {
         self.pairLookup = pairLookup
         self.store = store

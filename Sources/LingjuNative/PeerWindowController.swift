@@ -62,6 +62,11 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate, NSTextFi
     var canAct: Bool { primary.isEnabled }
     var allowsInput: Bool { allow.isEnabled && allow.state == .on && !onlyPattern }
     var statusText: String { status.stringValue }
+    var blocksUpdateRestart: Bool {
+        work != nil || [address, targetPort, targetPin, localPort, pass, confirmation].contains {
+            !$0.stringValue.isEmpty
+        }
+    }
 
     init(
         host: HostCoordinator,

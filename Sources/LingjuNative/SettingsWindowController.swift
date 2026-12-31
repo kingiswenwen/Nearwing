@@ -57,6 +57,10 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     private let h264Latency = WorkspaceSwitch()
     private let smoothPlayback = WorkspaceSwitch()
     private let autoHide = WorkspaceSwitch()
+    private let automaticUpdates = WorkspaceSwitch()
+    private lazy var updateRow = SettingsRow("自动更新", automaticUpdates, automaticUpdates.isEnabled
+        ? "建议开启。配置 ID 服务器后，自动检查并下载新版，退出邻翼时安装。清空服务器后停止检查。"
+        : "此版本没有可用的更新来源，不会联网检查。已保存的偏好将在支持自动更新的版本中生效。", "")
     private let input = WorkspaceSwitch()
     private let clipboard = WorkspaceSwitch()
     private let autoClipboard = WorkspaceSwitch()
@@ -65,8 +69,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     private let audio = WorkspaceSwitch()
     private let presets = AccessPresetPicker()
 
-    init(store: SettingsStore) throws {
+    init(store: SettingsStore, updatesAvailable: Bool = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil) throws {
         self.store = store
+        automaticUpdates.isEnabled = updatesAvailable
         saved = try store.load()
         let panel = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 842, height: 590),
@@ -216,7 +221,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         ])
         for item: NSControl in [
             directoryProtocol, strategy, proxy, quality, codec, scale, logs, ipv6,
-            reconnect, color, h264Latency, smoothPlayback, input, clipboard, autoClipboard, files, audio, pairedAudio, autoHide
+            reconnect, color, h264Latency, smoothPlayback, input, clipboard, autoClipboard, files, audio, pairedAudio,
+            autoHide, automaticUpdates
         ] {
             item.target = self
             item.action = #selector(changed(_:))
@@ -301,6 +307,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
             ("这台 Mac", "desktopcomputer", [
                 .init("本机名称", deviceName, "对方可看到这个名称。留空显示 Nearwing，建议避免使用真实姓名。"),
                 .init("全屏隐藏工具栏", autoHide, "全屏办公时建议开启。关闭后工具栏会一直显示。", "推荐开启，移到画面边缘可找回"),
+                updateRow,
                 .init("被控记录级别", logs, "记录保存在内存中，退出后清空。", "推荐警告")
             ]),
             ("设置文件", "doc.text", [
@@ -362,6 +369,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         codec.selectItem(at: ClientSettings.Codec.allCases.firstIndex(of: display.codec)!)
         scale.selectItem(at: ClientSettings.Scale.allCases.firstIndex(of: display.scale)!)
         autoHide.state = display.prefersHiddenBars ? .on : .off
+        automaticUpdates.state = value.automaticUpdates ? .on : .off
         color.state = display.chroma444 ? .on : .off
         h264Latency.state = display.prefersH264LowLatency ? .on : .off
         smoothPlayback.state = display.prefersSmoothPlayback ? .on : .off
@@ -419,6 +427,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         value.server = serverDraft()
         value.deviceName = deviceName.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         value.logLevel = ClientSettings.LogLevel.allCases[logs.indexOfSelectedItem]
+        value.automaticUpdates = automaticUpdates.state == .on
         value.connection = .init(
             strategy: ClientSettings.Strategy.allCases[strategy.indexOfSelectedItem],
             ipv6: ipv6.state == .on, reconnect: reconnect.state == .on,
@@ -496,6 +505,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
             updateSubtitle(pane)
         }
         let profile = serverDraft()
+        if !automaticUpdates.isEnabled {
+            updateRow.setCue("此版本不支持自动更新，仅显示已存偏好")
+        } else if profile != nil, automaticUpdates.state == .on, saved.automaticUpdates,
+                  UserDefaults.standard.object(forKey: "SUAutomaticallyUpdate") as? Bool == false {
+            updateRow.setCue("仅检查，关掉并保存后再开启可恢复下载")
+        } else {
+            updateRow.setCue(profile == nil ? "推荐开启，未配置 ID 服务器时不检查" : "推荐开启，自动检查并下载，退出时安装")
+        }
         fingerprint.stringValue = profile?.fingerprint ?? "—"
         fingerprint.superview?.needsLayout = true
         comparison.stringValue = profile.map { $0.comparisonCode + "   中转上限 " + $0.relayLimitLabel } ?? "—"

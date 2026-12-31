@@ -195,6 +195,18 @@ struct ClientSettings: Codable, Equatable {
     var display: Display
     var access: Access
     var logLevel: LogLevel
+    // Older profiles must still encode without the new field so that the
+    // strict settings decoder can round-trip them without changing the file.
+    private var updatePreference: Bool?
+    var automaticUpdates: Bool {
+        get { updatePreference ?? true }
+        set { if newValue != automaticUpdates { updatePreference = newValue } }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, server, deviceName, connection, display, access, logLevel
+        case updatePreference = "automaticUpdates"
+    }
 
     static func defaults() throws -> Self {
         #if SWIFT_PACKAGE

@@ -128,6 +128,8 @@ import AppKit
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
+    func setCue(_ text: String) { note?.stringValue = text }
+
     override func layout() {
         super.layout()
         let left: CGFloat = 16

@@ -19,6 +19,18 @@ final class HostShell: NSObject {
     private var wasDirect = false
     private var wasWaitingForDisplay = false
 
+    // Host ownership outlives all visible windows. enabled includes address
+    // listeners, suspended standby and a pending restoration after login.
+    var blocksUpdateRestart: Bool {
+        if sleeping || inactive || host.enabled || host.busy || host.session != nil || host.file != nil
+            || settingsWindow?.blocksUpdateRestart == true || peerWindow?.blocksUpdateRestart == true {
+            return true
+        }
+        guard let audit = host.environment.recheck else { return false }
+        return audit.running || audit.screen.result == .checking || audit.screen.result == .choosing
+            || audit.screen.chosen != nil
+    }
+
     init(home: HomeWindowController, host: HostCoordinator) {
         self.home = home
         self.host = host

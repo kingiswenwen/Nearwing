@@ -195,6 +195,92 @@ private final class TestVault: HostSecrets {
 }
 
 @MainActor struct HostLifecycleTests {
+    @Test func updateRestartWaitsForStandbyAndDirectListenersWithoutStoppingEither() async throws {
+        _ = NSApplication.shared
+        let audit = PermissionRecheck()
+        let r = try Rig(audit: audit)
+        defer { r.cleanup() }
+        let home = try HomeWindowController(store: r.profile.store)
+        defer { home.close() }
+        let shell = HostShell(home: home, host: r.host)
+        // Keep the fixture entirely offscreen, without creating a menu bar
+        // item, opening windows, touching the Keychain or launching a helper.
+        r.host.onChange = nil
+        r.host.showSession = { _ in true }
+        r.host.sessionVisible = { true }
+        #expect(!shell.blocksUpdateRestart)
+        let picker = TestDisplayPicker()
+        audit.screen.choose(using: picker)
+        #expect(shell.blocksUpdateRestart)
+        picker.deliver?(.chosen(r.screen))
+        #expect(shell.blocksUpdateRestart)
+        audit.screen.cancelPicker()
+        #expect(!shell.blocksUpdateRestart)
+
+        try await r.start(false)
+        #expect(shell.blocksUpdateRestart && r.host.running && !r.feed.stopped)
+        try r.offer(false)
+        try await r.wait { r.host.awaitingApproval }
+        #expect(shell.blocksUpdateRestart && r.host.awaitingApproval && r.feed.sent.isEmpty)
+        r.host.suspend()
+        #expect(shell.blocksUpdateRestart && r.host.canRetryStandby && !r.host.running)
+        r.host.stop()
+        #expect(!shell.blocksUpdateRestart)
+
+        r.feed = DemoTransport()
+        let endpoint = try PeerEndpoint(.listen, address: "::1", port: "49322", family: .ipv6)
+        let password = HostPassword.generate()
+        let record = try HostRecord.forDirectAccess(password, confirm: password)
+        try await r.host.enable(record: record, settings: r.settings, listener: endpoint, testMinutes: 1)
+        #expect(shell.blocksUpdateRestart && r.host.listener == endpoint && !r.feed.stopped)
+        r.host.stop()
+        #expect(!shell.blocksUpdateRestart && r.video.began == 0 && r.sink.received.isEmpty)
+    }
+
+    @Test func updateRestartProtectsEphemeralDraftsAndConfirmation() async throws {
+        _ = NSApplication.shared
+        let r = try Rig()
+        defer { r.cleanup() }
+        let home = try HomeWindowController(store: r.profile.store)
+        let owner = try #require(home.window)
+        owner.alphaValue = 0
+        owner.animationBehavior = .none
+        owner.orderBack(nil)
+        defer { home.close() }
+        let sheet = WorkspaceStyle.alert("folder")
+        sheet.window.alphaValue = 0
+        sheet.window.animationBehavior = .none
+        sheet.addButton(withTitle: "取消")
+        #expect(!home.blocksUpdateRestart)
+        sheet.beginSheetModal(for: owner) { _ in }
+        try #require(owner.attachedSheet === sheet.window)
+        #expect(home.blocksUpdateRestart && owner.attachedSheet === sheet.window)
+        owner.endSheet(sheet.window, returnCode: .cancel)
+        for _ in 0..<100 where owner.attachedSheet != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!home.blocksUpdateRestart)
+        let peer = try PeerWindowController(host: r.host, interfaces: { _ in [] }, displays: { [] })
+        defer { peer.close() }
+        #expect(!peer.blocksUpdateRestart)
+        let address = try #require(peer.window?.contentView?.subviews.compactMap { $0 as? NSTextField }
+            .first { $0.accessibilityLabel() == "对方域名或地址" })
+        address.stringValue = "desk.example.test"
+        #expect(peer.blocksUpdateRestart)
+        address.stringValue = ""
+        #expect(!peer.blocksUpdateRestart && r.directStarts == 0)
+        let host = try HostWindowController(host: r.host, login: ReadyLogin())
+        defer { host.close() }
+        #expect(!host.blocksUpdateRestart)
+        try host.loadRecord(readIdentity: true)
+        let reads = r.vault.interactiveReads
+        #expect(!host.blocksUpdateRestart)
+        let method = try #require(host.window?.contentView?.subviews.compactMap { $0 as? NSScrollView }
+            .first?.documentView?.subviews.compactMap { $0 as? NSSegmentedControl }.first)
+        method.selectedSegment = 1
+        #expect(host.blocksUpdateRestart)
+        method.selectedSegment = 0
+        #expect(!host.blocksUpdateRestart && r.vault.interactiveReads == reads && !r.host.enabled)
+    }
+
     @Test func ownerCanPairOnlyWhileStoppedAndRevokeWithoutResuming() async throws {
         let r = try Rig()
         defer { r.cleanup() }

@@ -92,7 +92,13 @@ DIST_ROOT := dist/release
 else
 $(error NEARWING_CHANNEL must be development or release)
 endif
+# Never inherit an embedded framework from an earlier publication. Swapping
+# a release can leave the previous app at the source path.
+ifeq ($(NEARWING_CHANNEL),release)
+APP := .build/verified/$(shell uuidgen)/$(APP_NAME)
+else
 APP := .build/verified/$(APP_NAME)
+endif
 PUBLISHED := $(DIST_ROOT)/$(APP_NAME)
 # Choose a local signing identity at build time. No certificate or key in source.
 NEARWING_SIGN_IDENTITY ?= -
@@ -106,6 +112,45 @@ SIGN_NEARWING = python3 -B Tests/PrivateSign.py
 else
 SIGN_NEARWING = codesign --force --sign "$(NEARWING_SIGN_IDENTITY)" --options runtime $(if $(filter -,$(NEARWING_SIGN_IDENTITY)),,--timestamp)
 endif
+# Developer ID releases carry the signed update channel. Ad hoc and
+# numbered private builds never poll a public feed. The integration target
+# uses a disposable verification key and cannot publish to dist.
+SPARKLE_DIR := .build/sparkle/2.11.2
+override ENABLE_UPDATER := 0
+override UPDATE_TEST := $(filter update-check,$(MAKECMDGOALS))
+ifneq ($(UPDATE_TEST),)
+ifneq ($(MAKECMDGOALS),update-check)
+$(error Run update-check alone)
+endif
+ifneq ($(NEARWING_CHANNEL):$(NEARWING_SIGN_IDENTITY),release:-)
+$(error The update harness requires a local release build with no signing identity)
+endif
+override ENABLE_UPDATER := 1
+else ifeq ($(NEARWING_CHANNEL),release)
+ifneq ($(NEARWING_SIGN_IDENTITY),-)
+override ENABLE_UPDATER := 1
+endif
+endif
+ifeq ($(ENABLE_UPDATER),1)
+UPDATE_FLAGS := -D NEARWING_SPARKLE -F $(SPARKLE_DIR) -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks
+app: sparkle
+endif
+
+.PHONY: sparkle update-key update-check update-feed
+sparkle:
+	python3 -B Tests/UpdateDistribution.py prepare
+
+update-key: sparkle
+	$(SPARKLE_DIR)/bin/generate_keys --account com.nearwing.desktop.updates
+
+update-check: app
+	python3 -B Tests/UpdateSmoke.py
+
+# Never rebuild here: only the exact signed, notarized and stapled app
+# and its matching published ZIP are eligible to produce an appcast.
+update-feed:
+	python3 -B Tests/UpdateFeed.py
+
 .PHONY: app settings server-test transport transport-test
 settings: app
 server-test:
@@ -190,7 +235,7 @@ app: release transport $(APP_IDENTITY)
 	$(SIGN_NEARWING) $(APP)/Contents/Helpers/lingju-transport
 	xcrun swiftc -target $(shell uname -m)-apple-macosx$(MACOSX_DEPLOYMENT_TARGET) \
 		-swift-version 6 -warnings-as-errors -O -parse-as-library -I Core/include \
-		Sources/LingjuNative/*.swift App/LingjuApp.swift $(ARCHIVE) $(MEDIA_LIBS) -lc++ \
+		Sources/LingjuNative/*.swift App/LingjuApp.swift App/NearwingUpdater.swift $(UPDATE_FLAGS) $(ARCHIVE) $(MEDIA_LIBS) -lc++ \
 		-Xlinker -dead_strip -Xlinker -no_adhoc_codesign -o $(APP)/Contents/MacOS/Nearwing
 	xcrun strip -S $(APP)/Contents/MacOS/Nearwing
 	plutil -lint $(APP_METADATA)
@@ -204,16 +249,29 @@ app: release transport $(APP_IDENTITY)
 	cp $(APP_RESOURCES)/Nearwing.icns $(APP_RESOURCES)/Assets.car App/Brand/Nearwing-Wordmark.svg $(APP)/Contents/Resources/
 	cp $(BRAND)/Nearwing-Mark-Ink.svg $(APP)/Contents/Resources/Nearwing-Status.svg
 	cp Sources/LingjuNative/Resources/Defaults.json Sources/LingjuNative/Resources/HostDefaults.json Sources/LingjuNative/Resources/PeerDefaults.json Core/vendor/rustdesk/LICENCE $(APP)/Contents/Resources/
+ifneq ($(UPDATE_TEST),)
+	python3 -B Tests/UpdateDistribution.py test-embed $(APP)
+	codesign --force --sign - $(APP)
+else
+ifeq ($(ENABLE_UPDATER),1)
+	NEARWING_SIGN_IDENTITY="$(NEARWING_SIGN_IDENTITY)" python3 -B Tests/UpdateDistribution.py embed $(APP)
+endif
 	$(SIGN_NEARWING) $(APP)
+endif
 	codesign --verify --deep --strict $(APP)
 	! strings $(APP)/Contents/MacOS/Nearwing | grep -Eiq 'rs-ny\.rustdesk\.com|stun:stun\.|\.nip\.io:|/Users/|_lj_fixture_'
 
+ifneq ($(UPDATE_TEST),)
+	python3 -B Tests/UpdateDistribution.py test-package $(APP)
+else
 	python3 -B Tests/BundleArchive.py publish $(APP) $(PUBLISHED)
+endif
 
 .PHONY: package package-test deliver open-latest
 package-test:
 	python3 -B Tests/ArchiveTests.py
 	python3 -B Tests/DeliveryTests.py
+	python3 -B Tests/UpdateFeedTests.py
 
 package: app package-test brand
 	python3 -B Tests/BundleArchive.py $(PUBLISHED)

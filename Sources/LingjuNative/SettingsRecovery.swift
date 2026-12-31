@@ -181,6 +181,7 @@ enum SettingsDiff {
         toggle("60 帧平滑显示", a.display.prefersSmoothPlayback, b.display.prefersSmoothPlayback)
         toggle("4:4:4", a.display.chroma444, b.display.chroma444)
         toggle("全屏隐藏工具栏", a.display.prefersHiddenBars, b.display.prefersHiddenBars)
+        toggle("自动更新", a.automaticUpdates, b.automaticUpdates)
         if a.display.screen != b.display.screen || a.display.scale != b.display.scale
             || a.display.quality != b.display.quality
         {

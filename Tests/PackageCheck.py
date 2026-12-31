@@ -1,10 +1,13 @@
 """Check the whole signed bundle, including Mach-O symbol and debug tables."""
 import json
+import os
 from pathlib import Path
 import plistlib
 import re
 import subprocess
 import sys
+
+from SparklePackage import LINKS, LOAD_PATH, check_framework, has_updates
 
 
 def require(ok, hint):
@@ -45,6 +48,12 @@ def verify(bundle):
     root = bundle / "Contents"
     app = root / "MacOS/Nearwing"
     helper = root / "Helpers/lingju-transport"
+    require(root.is_dir() and not root.is_symlink(), "unexpected Contents path")
+    # Reject links before reading metadata or following any file path.
+    entries = list(root.rglob("*"))
+    links = {p.relative_to(root).as_posix(): os.readlink(p) for p in entries if p.is_symlink()}
+    require(not links or (bundle.name == "Nearwing.app" and links == LINKS),
+            "unexpected symlink in app bundle")
     metadata = plistlib.loads((root / "Info.plist").read_bytes())
     require(metadata["CFBundleExecutable"] == app.name, "unexpected entry point")
     require(metadata["LSMinimumSystemVersion"] == "14.0", "unexpected deployment target")
@@ -62,6 +71,8 @@ def verify(bundle):
             and "CFBundleTypeExtensions" not in docs[0], "do not claim general JSON files")
     check_product_identity(metadata, bundle.name)
     development = metadata.get("NearwingDevelopment", False)
+    updating = has_updates(metadata)
+    require(updating == bool(links) == (root / "Frameworks").is_dir(), "wrong updater layout")
     check_icons(root / "Resources", development)
     require(types[0]["UTTypeDescription"] == docs[0]["CFBundleTypeName"] ==
             "邻翼远程 Nearwing 服务器配置", "inconsistent document branding")
@@ -77,6 +88,8 @@ def verify(bundle):
                 "brand art must use local geometry")
     profile = json.loads((root / "Resources/Defaults.json").read_bytes())
     require(not profile.get("server") and not profile.get("deviceName"), "non-empty default identity")
+    if int(metadata["CFBundleVersion"]) >= 68:
+        require(profile.get("automaticUpdates") is True, "missing automatic update preference")
     require(profile["connection"]["strategy"] == "preferDirect"
             and profile["connection"]["proxy"] == "direct"
             and not profile["connection"]["socks5"], "unexpected network preset")
@@ -125,15 +138,20 @@ def verify(bundle):
     allowed.update("Resources/" + name for name in (
         "Defaults.json","HostDefaults.json","PeerDefaults.json", "Nearwing.icns", "Assets.car", "Nearwing-Wordmark.svg", "Nearwing-Status.svg", "LICENCE",
         "LICENSE-libvpx","LICENSE-libaom","LICENSE-libyuv","PATENTS-libvpx","PATENTS-libaom","PATENTS-libyuv"))
-    actual = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+    executables = {app, helper}
+    if updating:
+        files, programs = check_framework(root)
+        allowed.update(files)
+        executables.update(programs)
+    actual = {p.relative_to(root).as_posix() for p in entries if not p.is_symlink() and p.is_file()}
     require(allowed == actual, "unexpected bundle file or missing required resource")
-    for path in root.rglob("*"):
-        require(not path.is_symlink(), "unexpected symlink in app bundle")
-        if not path.is_file():
+    for path in entries:
+        if path.is_symlink() or path.is_dir():
             continue
+        require(path.is_file(), "unexpected special file")
         require(path.suffix not in {".mobileprovision", ".p12", ".pem", ".sh", ".scpt", ".command"},
                 "unexpected private material or installer")
-        require(not (path.stat().st_mode & 0o111) or path in (app, helper), "unexpected executable")
+        require(not (path.stat().st_mode & 0o111) or path in executables, "unexpected executable")
         data = path.read_bytes()
         for kind, markers in forbidden.items():
             require(not any(marker in data for marker in markers), f"{path.name} contains {kind}")
@@ -143,8 +161,19 @@ def verify(bundle):
         linked = subprocess.check_output(["otool", "-L", str(executable)], text=True)
         require(not any(lib in linked.lower() for lib in ("flutter", "sciter", "dartvm", "electron", "webkit")),
                 "unexpected UI runtime")
-        require(all(p.strip().startswith(("/System/Library/", "/usr/lib/", "@rpath/libswift"))
-                    for p in linked.splitlines()[1:]), f"{executable.name} links a non-system library")
+        libraries = [p.strip().split(" (compatibility version")[0] for p in linked.splitlines()[1:]]
+        use_framework = updating and executable == app
+        require((LOAD_PATH in libraries) == use_framework, "unexpected updater linkage")
+        require(all(p == LOAD_PATH or p.startswith(("/System/Library/", "/usr/lib/", "@rpath/libswift"))
+                    for p in libraries), f"{executable.name} links a non-system library")
+        if use_framework:
+            commands = subprocess.check_output(["otool", "-l", executable], text=True)
+            paths = re.findall(r"cmd LC_RPATH\s+cmdsize \d+\s+path (.+?) \(offset", commands)
+            # swiftc may also emit the system Swift runtime search path.
+            framework_paths = [path for path in paths if path != "/usr/lib/swift"]
+            require(len(framework_paths) == 1 and framework_paths[0] in
+                    ("@executable_path/../Frameworks", "@loader_path/../Frameworks"),
+                    "unexpected framework search path")
     short = (2).to_bytes(4, "big")
     for args in ([], ["--host"]):
         for payload in (b"", bytes(4), (8193 if args else 4097).to_bytes(4, "big"), short + b"{}", short + b"{"):

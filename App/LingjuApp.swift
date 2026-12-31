@@ -7,6 +7,45 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     private var networkCheck: NetworkCheckPanel?
     private var sharing: HostShell?
     private var pendingImport: [URL]?
+    #if NEARWING_SPARKLE
+    private var updates: NearwingUpdater?
+
+    private func configureUpdates(menu: NSMenu, store: SettingsStore, controller: HomeWindowController) {
+        let updater = NearwingUpdater(policy: {
+            let settings = try? store.load()
+            return UpdatePolicy(configured: settings?.server != nil, enabled: settings?.automaticUpdates == true)
+        }, blocksRestart: { [weak self] in
+            guard let self, let home, let sharing else { return true }
+            return home.blocksUpdateRestart || sharing.blocksUpdateRestart || networkCheck?.running == true
+                || NSApp.modalWindow != nil || NSApp.windows.contains { $0.attachedSheet != nil }
+        })
+        updates = updater
+        let item = menu.insertItem(withTitle: "检查更新…", action: #selector(NearwingUpdater.checkForUpdates),
+                                   keyEquivalent: "", at: 1)
+        item.target = updater
+        let help = "从邻翼的发布页检查新版本。自动更新可在「设置 → 通用」调整。"
+        item.toolTip = help
+        updater.onStagedChange = { [weak item] staged in
+            item?.title = staged ? "更新已就绪…" : "检查更新…"
+            item?.toolTip = staged ? "新版本会在正常退出时安装。点此查看更新。" : help
+        }
+        updater.showNotice = { title, detail in
+            let alert = WorkspaceStyle.alert("arrow.down.circle")
+            alert.messageText = title
+            alert.informativeText = detail
+            alert.addButton(withTitle: "好")
+            alert.runModal()
+        }
+        // Keep the host's existing callback. Both observers need the saved
+        // configuration after edits, import, reset or a disk refresh.
+        let hostSettings = controller.onSettingsSaved
+        controller.onSettingsSaved = { [weak updater] in
+            hostSettings?()
+            updater?.synchronize()
+        }
+        updater.synchronize()
+    }
+    #endif
 
     // Launch Services can deliver a document before the main window is ready.
     // A local import can only show a preview, never dial or enable hosting.
@@ -155,6 +194,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
             let shell = HostShell(home: controller, host: coordinator)
             sharing = shell
             shell.start()
+            #if NEARWING_SPARKLE
+            configureUpdates(menu: application, store: store, controller: controller)
+            #endif
             controller.showWindow(nil)
             app.activate()
             if let pendingImport {
@@ -275,6 +317,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     func applicationWillTerminate(_ notification: Notification) { sharing?.shutdown() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if NEARWING_SPARKLE
+        guard updates?.mayTerminate() != false else { return .terminateCancel }
+        #endif
         guard home?.mayQuit() != false else { return .terminateCancel }
         home?.prepareToQuit()
         return .terminateNow

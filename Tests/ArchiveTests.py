@@ -1,4 +1,5 @@
 """Only synthetic files in temporary directories. Never touch an installed app."""
+import base64
 import hashlib
 import os
 import plistlib
@@ -7,10 +8,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from BundleArchive import archive_manifest, tree_manifest, verify_archive, publish_checked, check_output_directory
 from PackageCheck import check_icons, check_release_signature
+from SparklePackage import FRAMEWORK, LINKS, has_updates, signing_team
+from UpdateDistribution import SETTINGS, validate_settings
 
 
 class DistributionTests(TestCase):
@@ -21,6 +24,34 @@ class DistributionTests(TestCase):
                                 env={"PATH": os.environ["PATH"]}, text=True, capture_output=True)
         self.assertEqual(result.returncode == 0, valid, result.stderr)
         return result.stdout
+
+    def test_updater_can_only_ship_with_a_signed_release(self):
+        for flags in ([], ["NEARWING_PRIVATE_DEVELOPMENT=1"], ["NEARWING_CHANNEL=development"]):
+            self.assertNotIn("-framework Sparkle", self.plan("package", *flags))
+        signed = self.plan("package", "NEARWING_SIGN_IDENTITY=Distribution")
+        self.assertIn("-D NEARWING_SPARKLE", signed)
+        self.assertIn("UpdateDistribution.py embed", signed)
+        self.assertNotIn("test-embed", signed)
+        self.assertNotIn("NEARWING_UPDATE_SMOKE", signed)
+        local = self.plan("update-check")
+        self.assertIn("UpdateDistribution.py test-embed", local)
+        self.assertNotIn("BundleArchive.py publish", local)
+        self.plan("update-check", "package", valid=False)
+        self.plan("update-check", "NEARWING_PRIVATE_DEVELOPMENT=1", valid=False)
+        self.assertNotIn("swiftc", self.plan("update-feed"))
+
+    def test_update_channel_requires_all_publication_settings(self):
+        settings = dict(SETTINGS, CFBundleIdentifier="com.nearwing.desktop",
+                        SUPublicEDKey=base64.b64encode(os.urandom(32)).decode())
+        validate_settings(settings)
+        for missing in settings:
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                validate_settings({key: value for key, value in settings.items() if key != missing})
+        for change in (dict(NearwingDevelopment=True), dict(SUEnableSystemProfiling=True),
+                       dict(SURequireSignedFeed=1), dict(SUFeedURL="https://example.test/appcast.xml"),
+                       dict(SUPublicEDKey="invalid"), dict(SUEnableJavaScript=True)):
+            with self.assertRaises(ValueError):
+                validate_settings(dict(settings, **change))
 
     def test_default_zip_and_dmg_use_the_unbadged_app(self):
         for target in ("package", "dmg"):
@@ -97,6 +128,77 @@ class ArchiveTests(TestCase):
 
     def tearDown(self):
         self.scratch.cleanup()
+
+    def add_framework_links(self):
+        settings = dict(SETTINGS, CFBundleIdentifier="com.nearwing.desktop",
+                        SUPublicEDKey=base64.b64encode(bytes(range(32))).decode())
+        (self.root / "Contents/Info.plist").write_bytes(plistlib.dumps(settings))
+        for name, value in LINKS.items():
+            path = self.root / "Contents" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.symlink_to(value)
+        version = self.root / "Contents" / FRAMEWORK / "Versions/B"
+        version.mkdir()
+        for name in ("Sparkle", "Autoupdate", "Headers/test.h", "Modules/test", "PrivateHeaders/test.h",
+                     "Resources/test", "Updater.app/Contents/test", "XPCServices/test"):
+            (version / name).parent.mkdir(parents=True, exist_ok=True)
+            (version / name).write_bytes(b"fixture")
+        return settings
+
+    def test_update_zip_preserves_only_the_exact_framework_links(self):
+        self.add_framework_links()
+        subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", self.root, self.path], check=True)
+        verify_archive(self.path, self.root)
+        extracted = self.base / "copy"
+        subprocess.run(["ditto", "-x", "-k", self.path, extracted], check=True)
+        verify_archive(self.path, extracted / self.root.name)
+        (extracted / self.root.name / "Contents" / FRAMEWORK / "Versions/B/Sparkle").unlink()
+        with self.assertRaises(ValueError):
+            tree_manifest(extracted / self.root.name)
+        link = self.root / "Contents" / FRAMEWORK / "Versions/Current"
+        link.unlink()
+        with self.assertRaises(ValueError):
+            tree_manifest(self.root)
+        link.symlink_to("../../../elsewhere")
+        with self.assertRaises(ValueError):
+            tree_manifest(self.root)
+
+    def test_framework_links_cannot_be_attached_to_offline_or_development_builds(self):
+        settings = self.add_framework_links()
+        for info in ({}, dict(settings, NearwingDevelopment=True), dict(settings, SURequireSignedFeed=False),
+                     dict(settings, SUFeedURL="https://other.example.test/appcast.xml")):
+            (self.root / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+            with self.assertRaises(ValueError):
+                tree_manifest(self.root)
+        self.assertFalse(has_updates({}))
+
+    def test_unsafe_framework_zip_entries_are_rejected_before_extraction(self):
+        name = "Nearwing.app/Contents/" + FRAMEWORK
+        for entry, value in (("Versions/Current", b"../outside"), ("Headers", b"/tmp"),
+                             ("Unknown", b"Versions/Current/Unknown")):
+            link = ZipInfo(name + "/" + entry)
+            link.external_attr = 0o120755 << 16
+            with ZipFile(self.path, "w") as archive:
+                archive.writestr(link, value)
+            with self.assertRaises(ValueError):
+                archive_manifest(self.path)
+        for path in ("Resources/extra", "versions/CURRENT/extra", "updater.app/Contents/extra"):
+            with ZipFile(self.path, "w") as archive:
+                archive.writestr(name + "/" + path, b"fixture")
+            with self.assertRaises(ValueError):
+                archive_manifest(self.path)
+
+    def test_updater_signing_team_rejects_missing_or_development_identity(self):
+        with patch("SparklePackage.subprocess.check_output") as describe:
+            describe.return_value = b"Signature=adhoc"
+            self.assertIsNone(signing_team(self.exe))
+            describe.return_value = b"Authority=Developer ID Application: Example\nTeamIdentifier=EXAMPLE"
+            self.assertEqual(signing_team(self.exe), b"EXAMPLE")
+            for invalid in (b"", b"Authority=Apple Development: Example\nTeamIdentifier=EXAMPLE",
+                            b"Authority=Developer ID Application: Example\nTeamIdentifier=not set"):
+                describe.return_value = invalid
+                with self.assertRaises(ValueError):
+                    signing_team(self.exe)
 
     def test_development_names_and_single_archive_root(self):
         from PackageCheck import check_product_identity

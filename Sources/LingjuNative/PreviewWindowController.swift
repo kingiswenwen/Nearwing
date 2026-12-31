@@ -89,6 +89,7 @@ final class PreviewWindowController: NSWindowController, NSWindowDelegate {
     var requestedFPS: Int { fps }
     var smoothPlayback: Bool { fps == 60 && settings.display.prefersSmoothPlayback }
     var running: Bool { media != nil }
+    var blocksUpdateRestart: Bool { running || stream != nil }
     var onClose: (() -> Void)?
     #if LINGJU_PREVIEW_CHECK
         var observeSubmission: ((MediaResult) -> Void)?

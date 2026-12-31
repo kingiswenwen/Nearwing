@@ -168,6 +168,10 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
     var openPermissionGuide: (() -> Void)?
     private var enabling: Task<Void, Never>?
     private var startAlert: WorkspaceAlert?
+    private var loadedOptions: HostOptions?
+    var blocksUpdateRestart: Bool {
+        enabling != nil || startAlert != nil || preparingTest || passwordDraft || loadedOptions != currentOptions
+    }
     var showSettings: (() -> Void)?
     var onClose: (() -> Void)?
     var canStart: Bool { action.isEnabled && !host.enabled && !host.busy && !awaitingIdentity && recordError == nil }
@@ -573,6 +577,9 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         resolution.selectItem(at: HostResolution.allCases.firstIndex(of: options.resolution) ?? 0)
         loadDisplays(preferred: options.displayIDs)
         refresh()
+        // Compare the populated form, including automatic screen selection,
+        // without reading any credentials or rechecking system permissions.
+        loadedOptions = currentOptions
     }
 
     private func loadDisplays(preferred: [String]) {

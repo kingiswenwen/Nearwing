@@ -1,6 +1,7 @@
 {
   "version": 1,
   "deviceName": "",
+  "automaticUpdates": true,
   "connection": {
     "strategy": "preferDirect",
     "ipv6": true,

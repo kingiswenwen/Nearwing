@@ -270,7 +270,7 @@ extension SettingsWindowTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = SettingsStore(file: directory.appendingPathComponent("settings.json"))
-        let controller = try SettingsWindowController(store: store)
+        let controller = try SettingsWindowController(store: store, updatesAvailable: true)
         defer { controller.close() }
         let window = try #require(controller.window)
         let root = try #require(window.contentView)
@@ -457,5 +457,79 @@ extension SettingsWindowTests {
             #expect(try controller.draft().display.maxFPS == 60)
         }
         #expect(!FileManager.default.fileExists(atPath: store.file.path))
+    }
+}
+
+extension SettingsWindowTests {
+    @Test func automaticUpdateDefaultsPreserveOldSettingsAndStayOutOfServerExports() throws {
+        let current = try ClientSettings.defaults()
+        let bytes = try SettingsJSON.encode(current)
+        var json = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        #expect(current.automaticUpdates && json["automaticUpdates"] as? Bool == true)
+        json.removeValue(forKey: "automaticUpdates")
+        let earlier = try ClientSettings.parse(JSONSerialization.data(withJSONObject: json))
+        #expect(earlier.automaticUpdates)
+        var original = earlier
+        original.automaticUpdates = true
+        let encoded = try SettingsJSON.encode(original)
+        let legacy = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(legacy["automaticUpdates"] == nil)
+        original.server = .init(idServer: "desk.example.test", relayServer: "", publicKey: Data(1...32).base64EncodedString())
+        let share = try original.shareServer()
+        original.automaticUpdates = false
+        #expect(try !ClientSettings.parse(SettingsJSON.encode(original)).automaticUpdates)
+        #expect(try original.shareServer() == share)
+        json["automaticUpdates"] = "true"
+        #expect(throws: SettingsIssue.format) { try ClientSettings.parse(JSONSerialization.data(withJSONObject: json)) }
+    }
+
+    @Test(arguments: [true, false])
+    func automaticUpdatePreferenceFollowsDraftAndDoesNotEnableAnUnavailableSource(available: Bool) throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = SettingsStore(file: folder.appendingPathComponent("settings.json"))
+        var saved = try ClientSettings.defaults()
+        saved.server = .init(idServer: "desk.example.test", relayServer: "", publicKey: Data(1...32).base64EncodedString())
+        try store.save(saved)
+        let panel = try SettingsWindowController(store: store, updatesAvailable: available)
+        defer { panel.close() }
+        panel.select(.general)
+        let root = try #require(panel.window?.contentView)
+        func descendants(_ view: NSView) -> [NSView] {
+            view.subviews.flatMap { [$0] + descendants($0) }
+        }
+        let controls = descendants(root)
+        let toggle = try #require(controls.compactMap { $0 as? WorkspaceSwitch }.first { $0.accessibilityLabel() == "自动更新" })
+        let undo = try #require(controls.compactMap { $0 as? NSButton }.first { $0.title == "撤销更改" })
+        let notes = try #require(toggle.superview?.subviews.compactMap { $0 as? NSTextField })
+        #expect(toggle.isEnabled == available && toggle.state == .on && !panel.hasChanges)
+        if !available {
+            #expect(notes.contains { $0.stringValue.contains("此版本不支持") })
+            panel.prepare60FPS()
+            try panel.persist()
+            #expect(try store.load().automaticUpdates)
+            return
+        }
+        #expect(notes.contains { $0.stringValue.contains("退出时安装") })
+        toggle.state = .off
+        try #require(toggle.sendAction(toggle.action, to: toggle.target))
+        #expect(try panel.hasChanges && !panel.draft().automaticUpdates && store.load() == saved)
+        try #require(undo.sendAction(undo.action, to: undo.target))
+        #expect(toggle.state == .on && !panel.hasChanges)
+        toggle.state = .off
+        try #require(toggle.sendAction(toggle.action, to: toggle.target))
+        try panel.persist()
+        let updated = try store.load()
+        #expect(!updated.automaticUpdates && !panel.hasChanges)
+        #expect(SettingsDiff.describe(from: saved, to: updated) == "自动更新　开 → 关")
+        try panel.previewPrevious(saved)
+        #expect(try panel.draft() == saved && panel.hasChanges)
+        try #require(undo.sendAction(undo.action, to: undo.target))
+        #expect(toggle.state == .off && !panel.hasChanges)
+        panel.preview(nil)
+        #expect(notes.contains { $0.stringValue.contains("不检查") })
+        try panel.persist()
+        #expect(try store.load().server == nil && !store.load().automaticUpdates)
     }
 }

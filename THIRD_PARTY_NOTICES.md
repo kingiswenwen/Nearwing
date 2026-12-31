@@ -37,3 +37,8 @@
 - **可选部署模板** [环境示例](Deploy/RustDesk/.env.example) 固定了 RustDesk Server OSS 容器镜像的版本和摘要。Mac 应用包不含服务端镜像。
 
 以上记录未覆盖所有间接依赖的许可文本。对外分发前仍需按实际构建产物核对依赖、版权声明和对应源码，确认修改说明及源码获取方式，并单独确认品牌资产的授权范围。
+
+
+## Sparkle
+
+带更新功能的发行版嵌入 [Sparkle 2.11.2](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.2)。构建脚本校验上游发行归档的 SHA-256，保留框架及其随附许可，并将上游 [LICENSE](https://github.com/sparkle-project/Sparkle/blob/2.11.2/LICENSE) 放在应用的 `Contents/Resources/LICENSE-Sparkle`。未启用更新渠道的应用不嵌入该框架。
