@@ -12,7 +12,7 @@ import tempfile
 from ds_store import DSStore
 from mac_alias import Alias
 
-from BundleArchive import check_output_directory, check_signature, publish_archive, release_tag, tree_manifest
+from BundleArchive import check_output_directory, check_signature, publish_archive, release_tag, tree_manifest, verify_archive
 from PackageCheck import require, verify
 
 
@@ -97,13 +97,50 @@ def check_layout(root, art, icon, positions):
             require(db[item]["Iloc"] == pos, "incorrect icon placement")
 
 
+def icon_positions(app):
+    return {app.name: (174, 209), "Applications": (506, 209)}
+
+
+def inspect_image(image, app, artwork, expected):
+    run("/usr/bin/hdiutil", "verify", image)
+    with mounted(image, True) as root, tempfile.TemporaryDirectory(dir=".build") as temp:
+        check_layout(root, artwork.read_bytes(), (app / ICON).read_bytes(), icon_positions(app))
+        installed = root / app.name
+        require(tree_manifest(installed) == expected, "bundle changed in disk image")
+        check_signature(installed)
+        # Simulate a recipient's copy in a temporary folder, never /Applications.
+        copied = Path(temp) / app.name
+        run("/usr/bin/ditto", installed, copied)
+        require(tree_manifest(copied) == expected, "drag-to-install copy differs")
+        check_signature(copied)
+        verify(copied)
+
+
+def check_release_zip(app, directory):
+    # The manual installer must contain exactly the update that Sparkle verifies.
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    check_output_directory(app, info)
+    require(info.get("NearWingDistribution") == "github", "expected the GitHub distribution")
+    archive = directory / "NearWing.zip"
+    require(archive.is_file() and not archive.is_symlink(), "missing or linked update ZIP")
+    verify_archive(archive, app)
+
+
+def verify_release_image(image, app, artwork):
+    require(image.name == "NearWing.dmg" and image.is_file() and not image.is_symlink(),
+            "missing or linked disk image")
+    check_release_zip(app, image.parent)
+    inspect_image(image, app, artwork, tree_manifest(app))
+    print("Verified disk image against the update ZIP", image)
+
+
 def build(app, artwork):
     info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
     check_output_directory(app, info)
     check_signature(app)
     verify(app)
     expected = tree_manifest(app)
-    positions = {app.name: (174, 209), "Applications": (506, 209)}
+    positions = icon_positions(app)
     release_tag(info)
     for program in ("MacOS/NearWing", "Helpers/lingju-transport"):
         require(run("/usr/bin/lipo", "-archs", app / "Contents" / program).strip() == b"arm64",
@@ -124,22 +161,20 @@ def build(app, artwork):
             layout(root, positions)
         run("/usr/bin/hdiutil", "convert", raw, "-format", "UDZO", "-imagekey", "zlib-level=9",
             "-o", candidate)
-        run("/usr/bin/hdiutil", "verify", candidate)
-        with mounted(candidate, True) as root:
-            check_layout(root, artwork.read_bytes(), (app / ICON).read_bytes(), positions)
-            installed = root / app.name
-            require(tree_manifest(installed) == expected, "bundle changed in disk image")
-            check_signature(installed)
-            # Simulate a recipient's copy in a temporary folder, never /Applications.
-            copied = Path(temp) / app.name
-            run("/usr/bin/ditto", installed, copied)
-            require(tree_manifest(copied) == expected, "drag-to-install copy differs")
-            check_signature(copied)
-            verify(copied)
+        inspect_image(candidate, app, artwork, expected)
         digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
         publish_archive(candidate, final, digest)
     print("Verified", final, digest)
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]), Path(sys.argv[2]))
+    if len(sys.argv) == 3:
+        build(Path(sys.argv[1]), Path(sys.argv[2]))
+    elif len(sys.argv) == 4 and sys.argv[1] == "--release":
+        app = Path(sys.argv[2])
+        check_release_zip(app, app.parent)
+        build(app, Path(sys.argv[3]))
+    elif len(sys.argv) == 5 and sys.argv[1] == "--verify":
+        verify_release_image(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
+    else:
+        raise SystemExit("Expected [--release | --verify <image>] <app> <artwork>")

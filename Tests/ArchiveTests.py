@@ -126,6 +126,16 @@ class DistributionTests(TestCase):
         self.plan("release-check", "github-release", valid=False)
         self.assertIn("python3 -B Tests/PublicReleaseTests.py", self.plan("package-test"))
 
+    def test_public_dmg_uses_the_existing_application_without_rebuilding(self):
+        build = self.plan("release-dmg")
+        verify = self.plan("verify-release-dmg", "DMG_FILE=/tmp/snapshot/NearWing.dmg")
+        self.assertIn("Tests/DiskImage.py --release dist/release/NearWing.app", build)
+        self.assertIn('Tests/DiskImage.py --verify "/tmp/snapshot/NearWing.dmg" dist/release/NearWing.app', verify)
+        for commands in (build, verify):
+            for forbidden in ("Tests/BundleArchive.py publish", "codesign --force", "App/LingjuApp.swift",
+                              "Tests/UpdateDistribution.py", "Tests/PublicRelease.py"):
+                self.assertNotIn(forbidden, commands)
+
     def test_local_commands_never_publish_or_install(self):
         self.assertIn("Tests/ReleaseSmoke.swift", self.plan("release"))
         for target in ("check", "release", "package", "dmg", "update-check"):

@@ -20,14 +20,29 @@ REPO = "kingiswenwen/Nearwing"
 # Pin the public key fingerprint across builds, including on a new publishing Mac.
 PUBLISHER = "28ce8d3be14f6209961a5ff326057eec828dc90d38ead6437dee5d4d0040849f"
 FILES = ("NearWing.zip", "NearWing.zip.sha256", "appcast.xml")
+GITHUB_FILES = FILES + ("NearWing.dmg", "NearWing.dmg.sha256")
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+-build([1-9][0-9]*)")
+INSTALL = "下载 **NearWing.zip**，用 NearWing.zip.sha256 核对文件，解压后将 NearWing.app 放入「应用程序」。"
 NOTES = """NearWing 适用于 Apple 芯片的 Mac，要求 macOS 14 或更高版本。
 
-下载 **NearWing.zip**，用 NearWing.zip.sha256 核对文件，解压后将 NearWing.app 放入「应用程序」。旧版用户请先结束会话并正常退出。保留原有配置、收藏和钥匙串。请仅在你拥有或获准使用的设备上操作。
+{install}
+
+旧版用户请先结束会话并正常退出。请保留原有配置、收藏和钥匙串。请仅在你拥有或获准使用的设备上操作。
+
 以后可选择「NearWing → 检查更新…」。配置服务器并开启自动更新后，软件会在后台检查并下载签名更新，正常退出时安装。旧私测版需先手动换装一次。"""
 INDEPENDENT_NOTE = """
 
 **GitHub 独立版**使用本机签名，未使用 Apple Developer ID，未经 Apple 公证。macOS 可能阻止首次打开，升级后也可能需要重新授予录屏、键鼠或钥匙串访问权限。请遵守设备管理策略。应用内更新使用固定的 Sparkle 发布公钥验证更新清单和安装包。"""
+
+
+def release_notes(tag, independent):
+    if not independent:
+        return NOTES.format(install=INSTALL)
+    url = f"https://github.com/{REPO}/releases/download/{tag}/NearWing.dmg"
+    instructions = f"""## [下载 NearWing.dmg]({url})
+
+打开 DMG，把左侧的 NearWing 拖到右侧的「应用程序」文件夹，推出磁盘映像后从「应用程序」打开。可下载 [DMG 校验文件]({url}.sha256) 核对 SHA-256。ZIP 供应用内更新使用，手动安装只需下载 DMG。"""
+    return NOTES.format(install=instructions) + INDEPENDENT_NOTE
 
 
 def require(condition, message):
@@ -136,6 +151,8 @@ def build(identity, key, profile, *, independent=False):
     if independent:
         feed.check_distribution(app, independent=True)
         feed.generate(independent=True)
+        # Reuse the signed update payload. The ordinary dmg target would rebuild it.
+        subprocess.run(["make", "release-dmg"], env=env, check=True)
         return
     feed.check_distribution(app, stapled=False)
     response = json.loads(read("xcrun", "notarytool", "submit", archive, "--keychain-profile", profile,
@@ -156,7 +173,7 @@ def snapshot(folder, tag, key, *, independent=False):
     feed.check_distribution(app, independent=independent)
     require(tag == "v" + release_tag(info) and info["SUPublicEDKey"] == key,
             "Release version or update key changed")
-    for name in FILES:
+    for name in (GITHUB_FILES if independent else FILES):
         path = feed.RELEASE / name
         require(path.is_file() and not path.is_symlink(), "Missing or linked release file")
         shutil.copyfile(path, folder / name)
@@ -165,17 +182,23 @@ def snapshot(folder, tag, key, *, independent=False):
     require((folder / FILES[1]).read_bytes() == f"{digest}  {FILES[0]}\n".encode(),
             "Unexpected checksum contents")
     feed.check_feed(folder / FILES[2], archive, info)
+    if independent:
+        image = folder / "NearWing.dmg"
+        checksum = hashlib.sha256(image.read_bytes()).hexdigest()
+        require((folder / "NearWing.dmg.sha256").read_bytes() == f"{checksum}  {image.name}\n".encode(),
+                "Unexpected disk image checksum")
+        subprocess.run(["make", "verify-release-dmg", f"DMG_FILE={image.resolve()}"], check=True)
     return digest
 
 
-def verify_download(folder, tag, draft):
+def verify_download(folder, tag, draft, files=FILES):
     details = json.loads(gh("view", tag, "--json", "tagName,isDraft,isPrerelease,assets,targetCommitish"))
     require(details["tagName"] == tag and details["isDraft"] is draft and not details["isPrerelease"],
             "Unexpected GitHub release state")
-    require(sorted(item["name"] for item in details["assets"]) == sorted(FILES), "Unexpected release assets")
+    require(sorted(item["name"] for item in details["assets"]) == sorted(files), "Unexpected release assets")
     with tempfile.TemporaryDirectory() as scratch:
-        gh("download", tag, "--dir", scratch, *[x for name in FILES for x in ("--pattern", name)])
-        for name in FILES:
+        gh("download", tag, "--dir", scratch, *[x for name in files for x in ("--pattern", name)])
+        for name in files:
             require((Path(scratch) / name).read_bytes() == (folder / name).read_bytes(),
                     f"GitHub download differs: {name}")
     return details
@@ -184,17 +207,18 @@ def verify_download(folder, tag, draft):
 def publish(folder, commit, tag, *, independent=False):
     require(source_commit() == commit, "Local source changed while preparing the release")
     check_remote(commit, tag)
+    files = GITHUB_FILES if independent else FILES
     gh("create", tag, "--draft", "--target", commit, "--title", f"NearWing {tag}",
-       "--notes", NOTES + (INDEPENDENT_NOTE if independent else ""), *[str(folder / name) for name in FILES])
+       "--notes", release_notes(tag, independent), *[str(folder / name) for name in files])
     # A failure before edit leaves a draft, never a partial automatic update.
-    draft = verify_download(folder, tag, True)
+    draft = verify_download(folder, tag, True, files)
     require(draft["targetCommitish"] == commit and api("/commits/main")["sha"] == commit,
             "Draft or GitHub branch changed")
     require(not api("/git/matching-refs/tags/" + tag), "Release tag appeared during upload")
     gh("edit", tag, "--draft=false", "--latest")
     require(api("/releases/latest")["tag_name"] == tag and api("/commits/" + tag)["sha"] == commit,
             "Check the published tag and latest release")
-    verify_download(folder, tag, False)
+    verify_download(folder, tag, False, files)
 
 
 def main(action):

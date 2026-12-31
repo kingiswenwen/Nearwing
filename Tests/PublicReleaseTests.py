@@ -19,7 +19,8 @@ class ReleaseTests(TestCase):
         self.commit = "3" * 40
         self.tag = "v0.18.0-build73"
         self.repo = dict(full_name=public.REPO, archived=False, private=False, permissions={"push": True})
-        for name in public.FILES:
+        self.files = public.FILES
+        for name in public.GITHUB_FILES:
             (self.folder / name).write_text("test " + name)
         self.draft = True
         self.events = []
@@ -41,13 +42,13 @@ class ReleaseTests(TestCase):
         if command == "create":
             self.assertIn("--draft", args)
             self.assertIn(self.commit, args)
-            self.assertEqual(set(args[-3:]), {str(self.folder / name) for name in public.FILES})
+            self.assertEqual(set(args[args.index("--notes")+2:]), {str(self.folder / name) for name in self.files})
         elif command == "view":
             return json.dumps(dict(tagName=tag, isDraft=self.draft, isPrerelease=False,
-                                   targetCommitish=self.commit, assets=[dict(name=n) for n in public.FILES]))
+                                   targetCommitish=self.commit, assets=[dict(name=n) for n in self.files]))
         elif command == "download":
             dest = Path(args[args.index("--dir") + 1])
-            for name in public.FILES:
+            for name in self.files:
                 self.assertIn(name, args)
                 (dest / name).write_text("test " + name)
         elif command == "edit":
@@ -153,7 +154,9 @@ class ReleaseTests(TestCase):
                 patch.object(public.feed, "check_distribution") as validate, patch.object(public, "read") as apple, \
                 patch.object(public, "package") as pack, patch.object(public.feed, "generate") as generate:
             public.build(None, "key", None, independent=True)
-            env = run.call_args.kwargs["env"]
+            self.assertEqual([step.args[0] for step in run.call_args_list],
+                             [["make", "package"], ["make", "release-dmg"]])
+            env = run.call_args_list[0].kwargs["env"]
             self.assertEqual(env["NEARWING_GITHUB_BUILD"], "1")
             self.assertNotIn("NEARWING_SIGN_IDENTITY", env)
             self.assertNotIn("NEARWING_UPDATE_PUBLIC_KEY", env)
@@ -163,11 +166,53 @@ class ReleaseTests(TestCase):
             generate.assert_called_once_with(independent=True)
 
     def test_independent_release_notes_disclose_distribution(self):
+        self.files = public.GITHUB_FILES
         with patch.object(public, "gh", wraps=self.gh) as run, patch.object(public, "api", self.api), \
                 patch.object(public, "source_commit", return_value=self.commit), \
                 patch.object(public, "read", return_value="[[]]"):
             public.publish(self.folder, self.commit, self.tag, independent=True)
-        self.assertIn("未经 Apple 公证", run.call_args_list[0].args[-4])
+        args = run.call_args_list[0].args
+        notes = args[args.index("--notes")+1]
+        self.assertIn("未经 Apple 公证", notes)
+        self.assertIn(f"/releases/download/{self.tag}/NearWing.dmg)", notes)
+        self.assertNotIn("下载 **NearWing.zip**", notes)
+        self.assertIn("NearWing.zip", public.release_notes(self.tag, False))
+        self.assertNotIn("NearWing.dmg", public.release_notes(self.tag, False))
+        self.assertEqual(len(self.files), 5)
+
+    def test_github_rechecks_both_dmg_assets_before_publishing(self):
+        self.files = public.GITHUB_FILES
+        for name in ("NearWing.dmg", "NearWing.dmg.sha256"):
+            (self.folder / name).write_text("changed")
+            with self.subTest(name=name), patch.object(public, "gh", self.gh), patch.object(public, "api", self.api), \
+                    patch.object(public, "source_commit", return_value=self.commit), \
+                    patch.object(public, "read", return_value="[[]]"), self.assertRaisesRegex(ValueError, "download differs"):
+                public.publish(self.folder, self.commit, self.tag, independent=True)
+            self.assertNotIn("edit", self.events)
+            (self.folder / name).write_text("test " + name)
+
+    def test_github_snapshot_checks_matching_image_and_receipt(self):
+        metadata = dict(SUPublicEDKey="key", CFBundleVersion="73", CFBundleShortVersionString="0.18.0")
+        digest = hashlib.sha256((self.folder / "NearWing.dmg").read_bytes()).hexdigest()
+        receipt = self.folder / "NearWing.dmg.sha256"
+        (self.folder / "NearWing.zip.sha256").write_text("digest  NearWing.zip\n")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(public.feed, "RELEASE", self.folder), \
+                patch.object(public, "bundle_info", return_value=metadata), patch.object(public, "check_output_directory"), \
+                patch.object(public, "validate_settings"), patch.object(public.feed, "check_distribution"), \
+                patch.object(public.feed, "check_feed"), patch.object(public, "verify_archive", return_value="digest"), \
+                patch.object(public.subprocess, "run") as verify:
+            folder = Path(tmp)
+            with self.assertRaisesRegex(ValueError, "disk image checksum"):
+                public.snapshot(folder, self.tag, "key", independent=True)
+            verify.assert_not_called()
+            receipt.write_text(f"{digest}  NearWing.dmg\n")
+            public.snapshot(folder, self.tag, "key", independent=True)
+            verify.assert_called_once_with(["make", "verify-release-dmg",
+                                            f"DMG_FILE={folder.resolve() / 'NearWing.dmg'}"], check=True)
+            self.assertEqual({p.name for p in folder.iterdir()}, set(public.GITHUB_FILES))
+            receipt.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing"):
+                public.snapshot(folder, self.tag, "key", independent=True)
 
     def test_check_never_builds_or_publishes(self):
         with patch.dict(os.environ, {}, clear=True), patch.object(public, "read"), \

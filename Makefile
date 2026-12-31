@@ -287,6 +287,15 @@ open-latest:
 dmg: package .build/dmg-env/.ready .build/Install.tiff
 	.build/dmg-env/bin/python3 -B Tests/DiskImage.py $(PUBLISHED) .build/Install.tiff
 
+# The public ZIP has already been signed. Do not recompile or re-sign its app.
+.PHONY: release-dmg verify-release-dmg
+release-dmg: .build/dmg-env/.ready .build/Install.tiff
+	.build/dmg-env/bin/python3 -B Tests/DiskImage.py --release $(PUBLISHED) .build/Install.tiff
+
+DMG_FILE ?= $(DIST_ROOT)/NearWing.dmg
+verify-release-dmg: .build/dmg-env/.ready .build/Install.tiff
+	.build/dmg-env/bin/python3 -B Tests/DiskImage.py --verify "$(DMG_FILE)" $(PUBLISHED) .build/Install.tiff
+
 WINDOW_PAIRS ?= 1000
 .PHONY: window-check
 window-check: release

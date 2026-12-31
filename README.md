@@ -4,6 +4,8 @@
 
 **0.18.0 · 构建 73**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
 
+**[下载 NearWing.dmg](https://github.com/kingiswenwen/Nearwing/releases/latest/download/NearWing.dmg)**　[校验文件](https://github.com/kingiswenwen/Nearwing/releases/latest/download/NearWing.dmg.sha256) · [发布说明](https://github.com/kingiswenwen/Nearwing/releases/latest)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
   <img alt="远程桌面页的快速连接栏、设备状态和本机被控入口" src="docs/images/home.png" width="904">
@@ -13,8 +15,8 @@
 
 ## 安装与首次使用
 
-1. 从 [GitHub 最新版](https://github.com/kingiswenwen/Nearwing/releases/latest) 下载 [NearWing.zip](https://github.com/kingiswenwen/Nearwing/releases/latest/download/NearWing.zip) 与 [校验文件](https://github.com/kingiswenwen/Nearwing/releases/latest/download/NearWing.zip.sha256)。在下载目录执行 `shasum -a 256 -c NearWing.zip.sha256`，确认输出为 `OK`。
-2. 如已运行旧版，先结束连接、停止被控并正常退出。解压 ZIP，将 `NearWing.app` 移到「应用程序」文件夹。只保留一份正在使用的应用，避免把权限授予旧副本。
+1. 下载 `NearWing.dmg`。如需校验，将上方的校验文件保存在同一目录，运行 `shasum -a 256 -c NearWing.dmg.sha256`，确认结果为 `OK`。
+2. 如果旧版仍在运行，先结束连接、停止被控并正常退出。打开 DMG，将左侧的 NearWing 拖到右侧的「应用程序」文件夹，然后推出磁盘映像。
 3. 从「应用程序」打开 NearWing。可在「NearWing → 关于 NearWing」中核对版本和构建号。首次启动时可以直接关闭「使用指南」。以后可从侧栏或「帮助」菜单打开，也可以按 **⌘?**。如果 macOS 拦截了来历不明的副本，请停止安装，改用自己构建的版本。
 
 **GitHub 独立版未使用 Apple Developer ID，也没有经过 Apple 公证。** macOS 可能阻止首次打开。请确认下载来源并遵守[系统安全提示](https://support.apple.com/zh-cn/102445)和设备管理策略。升级后可能需要重新授权录屏、键鼠或钥匙串访问。保留原有应用数据和钥匙串，勿重置设备身份。
@@ -23,7 +25,7 @@
 
 ### 自动更新
 
-从旧私测版或本地自编包升级，需要手动安装一次 GitHub 独立版。以后在应用内选择「NearWing → 检查更新…」即可主动检查，包括未配置 ID 服务器的情况。按提示确认后由应用完成下载和安装。只有发布带签名的 GitHub Release 才会提供更新。
+首次安装只需下载 DMG。发布页上的 `NearWing.zip` 供应用内更新使用，与 DMG 包含相同的应用。从旧私测版或本地自编包升级，需要手动安装一次 GitHub 独立版。以后在应用内选择「NearWing → 检查更新…」即可主动检查，包括未配置 ID 服务器的情况。按提示确认后由应用完成下载和安装。只有发布带签名的 GitHub Release 才会提供更新。
 
 - 选择「设置 → 通用 → 自动更新」。开启后，在已配置 ID 服务器的情况下，应用首次启动检查更新，之后运行期间约每 6 小时检查一次。清空服务器配置或关闭开关会停止后续自动检查。未配置时保持后台离线。已经验证并准备安装的更新仍会在退出时安装。
 - 更新清单由软件发布者签名。邻翼在后台下载并验证新版本，正常退出时安装，下次打开使用新版。正在使用远程桌面、收发文件、开启被控或有未保存设置时，更新程序不会主动重启应用。一直保持运行的 Mac 需要等到方便时正常退出。macOS 如需授权，按系统提示确认。
@@ -155,6 +157,8 @@ shasum -a 256 -c NearWing.zip.sha256
 | `make memory` | 运行 Address Sanitizer 测试和发布构建的泄漏检查。 |
 | `make update-check` | 下载并校验固定版本的 Sparkle，以临时公钥验证完整打包，在隔离应用和本机回环测试正常安装、签名错误、禁用和离线状态。不会替换用户安装。 |
 | `make dmg` | 生成并校验本地磁盘映像，首次运行会安装锁定的 Python 打包依赖到构建目录。 |
+| `make release-dmg` | 复用 GitHub 独立版 ZIP 对应的应用生成 DMG，不重新编译或签名。 |
+| `make verify-release-dmg` | 只读挂载 DMG，核对安装布局与模拟拖拷结果，逐文件比较 DMG、应用和 ZIP。 |
 | `make server-test` | 可选。使用 Docker Compose 检查部署模板和配置导出，不启动容器。 |
 
 ### 通过 GitHub Releases 发布更新
@@ -165,7 +169,7 @@ NearWing 通过 [Sparkle](https://sparkle-project.org/documentation/) 读取 [Gi
 
 1. 递增 `App/Info.plist` 的 `CFBundleVersion`，完成回归，将对应源码推送到 `main`。保持本地工作区干净。
 2. 执行 `make release-check` 检查密钥、远端提交和版本号。此命令不会上传应用或创建发布。
-3. 执行 `make github-release`。默认构建 GitHub 独立版，不向 Apple 提交。脚本验证应用内容、更新来源、公钥和签名，将 `NearWing.zip`、`NearWing.zip.sha256`、`appcast.xml` 上传到 GitHub 草稿。回读比对成功后才会发布为最新版本，标签格式为 `v<版本>-build<构建号>`。
+3. 执行 `make github-release`。默认构建 GitHub 独立版，不向 Apple 提交。脚本验证应用内容、更新来源、公钥和签名，使用同一个应用生成 DMG。上传 GitHub 草稿的附件包括 `NearWing.dmg`、`NearWing.zip`、各自的 `.sha256` 校验文件和 `appcast.xml`。回读比对成功后才会发布为最新版本，标签格式为 `v<版本>-build<构建号>`。
 4. 核对最新发布页面和命令返回的校验值。若中途停止，先检查 GitHub 草稿与已发布标签。不要手动发布残缺草稿、覆盖现有标签或重用已发布的构建号。
 
 `make package`、`make release` 和 `make update-feed` 都不会上传文件。若将来要启用 Developer ID 签名与 Apple 公证，需在发布机单独配置签名身份、公证凭据及 `NEARWING_DISTRIBUTION=developer-id`。独立版和 Developer ID 版均不向 Mac App Store 提交。
