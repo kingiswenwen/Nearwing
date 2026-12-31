@@ -13,7 +13,7 @@ struct FileTransferTests {
         settings.access = .init(input: true, clipboard: true, files: true, audio: true, autoClipboard: true, pairedAudio: true)
         let vault = MemorySecrets()
         func choice(saved: Bool = true) throws -> FileAccessChoice {
-            try FileAccessChoice(to: NSAlert(), device: target, saved: saved, settings: settings, secrets: vault)
+            try FileAccessChoice(to: WorkspaceAlert(), device: target, saved: saved, settings: settings, secrets: vault)
         }
         let unpaired = try choice()
         #expect(unpaired.method.numberOfItems == 2 && unpaired.method.indexOfSelectedItem == 0)

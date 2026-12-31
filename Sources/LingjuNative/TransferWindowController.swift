@@ -385,7 +385,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
 
     func mayDisconnect() -> Bool {
         guard pending == .upload || pending == .download else { return true }
-        let alert = NSAlert()
+        let alert = WorkspaceStyle.alert("stop.circle", warning: true)
         alert.messageText = "结束与“\(alias)”的文件传输？"
         alert.informativeText = "文件还没有传完。断开后需要重新选择文件。"
         WorkspaceStyle.help(alert.addButton(withTitle: "继续传输"), "回到文件窗口，继续传完这个文件。")
@@ -410,7 +410,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         guard panel.runModal() == .OK, let url = panel.url, active == epoch else { return }
         do {
             let size = try SharedFilePolicy.source(url)
-            let alert = NSAlert()
+            let alert = WorkspaceStyle.alert("doc.badge.arrow.up")
             alert.messageText = "发送“\(url.lastPathComponent)”到“\(alias)”？"
             let destination = direction == .upload ? "对方还需确认保存位置。" : "目标文件夹为 \(title.stringValue)。"
             alert.informativeText = "\(showSize(size)) · \(destination)\n同名文件不会自动覆盖。"
@@ -419,7 +419,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
             guard alert.runModal() == .alertFirstButtonReturn, active == epoch else { return }
             guard try SharedFilePolicy.source(url) == size else { throw ViewerError.invalidFile }
             perform(.upload, path: url.path)
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     @objc private func openClickedRow() {
@@ -447,7 +447,7 @@ final class TransferWindowController: NSWindowController, NSWindowDelegate, NSTa
         do {
             let target = try SharedFilePolicy.destination(folder: folder, name: item.name, size: item.size)
             perform(.download, index: index, path: target.path)
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     func update(_ event: ViewerEvent) throws {

@@ -12,7 +12,7 @@ import tempfile
 from ds_store import DSStore
 from mac_alias import Alias
 
-from BundleArchive import check_signature, release_tag, tree_manifest
+from BundleArchive import check_output_directory, check_signature, release_tag, tree_manifest
 from PackageCheck import require, verify
 
 
@@ -98,6 +98,7 @@ def check_layout(root, art, icon, positions):
 
 
 def build(app, artwork):
+    check_output_directory(app)
     check_signature(app)
     verify(app)
     expected = tree_manifest(app)

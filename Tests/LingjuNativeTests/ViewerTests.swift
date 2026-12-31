@@ -10,7 +10,7 @@ struct ViewerTests {
         settings.server = .init(idServer: "id.example.test", relayServer: "", publicKey: Data(1...32).base64EncodedString())
         settings.access = .init(input: true, clipboard: true, files: true, audio: true, autoClipboard: true, pairedAudio: true)
         let device = try Device(id: "123456789", alias: "测试")
-        let choice = AuthenticationPrompt.attachDesktopChoice(to: NSAlert(), access: settings.access, pairedDevice: device)
+        let choice = AuthenticationPrompt.attachDesktopChoice(to: WorkspaceAlert(), access: settings.access, pairedDevice: device)
         let view = try choice.request(device, settings: settings, control: false)
         #expect(view.trusted && view.usePassword && !view.control && view.audio && !view.clipboard)
         let initial = try choice.request(device, settings: settings, control: true)
@@ -30,13 +30,13 @@ struct ViewerTests {
             #expect(next.clipboard == (index == 2) && next.autoClipboard == (index == 2) && next.audio == (index == 2))
         }
         settings.access.pairedAudio = false
-        let limited = AuthenticationPrompt.attachDesktopChoice(to: NSAlert(), access: settings.access, pairedDevice: device)
+        let limited = AuthenticationPrompt.attachDesktopChoice(to: WorkspaceAlert(), access: settings.access, pairedDevice: device)
         #expect(limited.audio.isEnabled && !limited.requestsAudio)
         limited.audio.state = .on
         #expect(try limited.request(device, settings: settings, control: true).audio)
         #expect(try !ViewerRequest.paired(device, settings: settings).audio)
-        #expect(AuthenticationPrompt.attachChoice(to: NSAlert()).numberOfItems == 2)
-        let ordinary = AuthenticationPrompt.attachDesktopChoice(to: NSAlert(), access: settings.access)
+        #expect(AuthenticationPrompt.attachChoice(to: WorkspaceAlert()).numberOfItems == 2)
+        let ordinary = AuthenticationPrompt.attachDesktopChoice(to: WorkspaceAlert(), access: settings.access)
         #expect(ordinary.method.numberOfItems == 2 && ordinary.method.indexOfSelectedItem == 0)
         #expect(try !ordinary.request(device, settings: settings, control: true).trusted)
     }
@@ -54,7 +54,7 @@ struct ViewerTests {
             settings.access = .init(input: keyboard, clipboard: clipboard, files: true, audio: sound,
                                     autoClipboard: sync, pairedAudio: paired)
             let shortcut = try #require(try ViewerPair.shortcut(target, settings: settings, secrets: vault))
-            let sheet = AuthenticationPrompt.attachDesktopChoice(to: NSAlert(), access: settings.access, pairedDevice: target)
+            let sheet = AuthenticationPrompt.attachDesktopChoice(to: WorkspaceAlert(), access: settings.access, pairedDevice: target)
             let reviewed = try sheet.request(target, settings: settings, control: true)
             for request in [shortcut, reviewed] {
                 #expect(request.trusted && request.usePassword && !request.files)
@@ -72,7 +72,7 @@ struct ViewerTests {
         settings.server = .init(idServer: "id.example.test", relayServer: "", publicKey: Data(1...32).base64EncodedString())
         settings.access = .init(input: true, clipboard: true, files: false, audio: true, autoClipboard: true)
         let device = try Device(id: "123456789", alias: "测试")
-        let alert = NSAlert()
+        let alert = WorkspaceAlert()
         let choice = AuthenticationPrompt.attachDesktopChoice(to: alert, access: settings.access)
         func request(_ control: Bool = true) throws -> ViewerRequest {
             try choice.request(device, settings: settings, control: control)
@@ -90,12 +90,12 @@ struct ViewerTests {
         #expect(try request().usePassword)
         #expect(settings.access.syncsText)
         settings.access.autoClipboard = false
-        let limited = AuthenticationPrompt.attachDesktopChoice(to: NSAlert(), access: settings.access)
+        let limited = AuthenticationPrompt.attachDesktopChoice(to: WorkspaceAlert(), access: settings.access)
         #expect(limited.clipboard.item(at: 2)?.isEnabled == false)
         limited.clipboard.selectItem(at: 2)
         #expect(try !limited.request(device, settings: settings, control: true).clipboard)
         settings.access.clipboard = false
-        let disabled = AuthenticationPrompt.attachDesktopChoice(to: NSAlert(), access: settings.access)
+        let disabled = AuthenticationPrompt.attachDesktopChoice(to: WorkspaceAlert(), access: settings.access)
         #expect(!disabled.clipboard.isEnabled)
         disabled.clipboard.selectItem(at: 1)
         #expect(try !disabled.request(device, settings: settings, control: true).clipboard)
@@ -456,7 +456,7 @@ extension ViewerTests {
         let target = try Device(id: "123456789", alias: "测试")
         for paired in [false, true] {
             for audio in [false, true] {
-                let alert = NSAlert()
+                let alert = WorkspaceAlert()
                 let permissions = ClientSettings.Access(input: true, clipboard: true, files: false, audio: audio)
                 let choice = AuthenticationPrompt.attachDesktopChoice(to: alert, access: permissions,
                                                                         pairedDevice: paired ? target : nil)

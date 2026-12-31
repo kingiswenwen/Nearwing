@@ -78,12 +78,18 @@ struct RemoteTextPromptTests {
         var results = [String?]()
         let prompt = RemoteTextPrompt(peer: "测试", epoch: 1) { results.append($0) }
         let allowed = String(repeating: "🍵", count: 1024)
+        let change = Notification(name: NSControl.textDidChangeNotification, object: prompt.field)
+        #expect(!prompt.alert.buttons[0].isEnabled)
         for invalid in ["", "x\0y", allowed + "!"] {
             prompt.field.stringValue = invalid
+            prompt.controlTextDidChange(change)
+            #expect(!prompt.alert.buttons[0].isEnabled)
             prompt.alert.buttons[0].performClick(nil)
             #expect(results.isEmpty && prompt.field.stringValue == invalid)
         }
         prompt.field.stringValue = allowed
+        prompt.controlTextDidChange(change)
+        #expect(prompt.alert.buttons[0].isEnabled)
         prompt.alert.buttons[0].performClick(nil)
         #expect(results == [allowed])
     }

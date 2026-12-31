@@ -4,6 +4,35 @@ import Testing
 @testable import LingjuNative
 
 @MainActor struct BookmarkEditorTests {
+    @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+    func editorAndRemovalKeepAnAlignedFooterAndWrapLongNames(appearance: NSAppearance.Name) throws {
+        _ = NSApplication.shared
+        let desk = try Device(id: "123456789", alias: String(repeating: "室", count: 60))
+        let edit = BookmarkEditorPanel(device: desk, canRemove: true)
+        let remove = BookmarkRemovalPanel(device: desk)
+        defer { edit.close(); remove.close() }
+        for panel in [edit, remove] as [NSPanel] {
+            panel.appearance = NSAppearance(named: appearance)
+            let view = try #require(panel.contentView)
+            view.layoutSubtreeIfNeeded()
+            #expect(view.frame.width == 444 && view.frame.height < 470)
+            let icon = try #require(view.subviews.compactMap { $0 as? DialogIcon }.first)
+            #expect(icon.frame.origin == NSPoint(x: 24, y: 24))
+            let separator = try #require(view.subviews.compactMap { $0 as? NSBox }.first)
+            #expect(separator.boxType == .separator && separator.frame.minX == 24)
+            let actions = view.subviews.compactMap { $0 as? NSButton }
+            for (i, action) in actions.enumerated() {
+                #expect(action.frame.minY > separator.frame.maxY && action.frame.height == 36)
+                #expect(view.bounds.insetBy(dx: 24, dy: 20).contains(action.frame))
+                #expect(!actions.dropFirst(i + 1).contains { $0.frame.intersects(action.frame) })
+            }
+        }
+        #expect(edit.removeButton.hasDestructiveAction && !edit.removeButton.isBordered)
+        #expect(remove.message.frame.height > 40 && remove.message.stringValue.contains(desk.alias))
+        #expect(remove.message.frame.maxY < remove.detail.frame.minY)
+        #expect(remove.cancelButton.cell === remove.defaultButtonCell && remove.removeButton.keyEquivalent.isEmpty)
+    }
+
     @Test func saveRequiresAValidNameAndIDAndUsesTheLiveFieldEditor() throws {
         _ = NSApplication.shared
         for mode in [NSAppearance.Name.aqua, .darkAqua] {
@@ -64,6 +93,8 @@ import Testing
         #expect(!remove.isEnabled && remove.toolTip?.contains("主窗口") == true)
         let labels = try #require(menu.panel.contentView?.subviews.compactMap { $0 as? NSTextField })
         #expect(labels.contains { $0.stringValue == remove.toolTip && !$0.isHidden })
+        #expect(labels.contains { $0.stringValue == desk.alias })
+        #expect(labels.contains { $0.stringValue == Device.prettyID(desk.id) })
         menu.dismiss()
 
         let panel = BookmarkEditorPanel(device: desk, canRemove: false)

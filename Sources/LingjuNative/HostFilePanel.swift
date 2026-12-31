@@ -10,13 +10,14 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
     private let subtitle = NSTextField(wrappingLabelWithString: "")
     private let divider = NSBox()
     private let detail = NSTextField(wrappingLabelWithString: "")
-    private let icon = NSImageView()
+    private let icon = DialogIcon(symbol: "arrow.up.arrow.down")
+    private let completeIcon = DialogIcon(symbol: "checkmark.circle", color: WorkspaceStyle.positive)
     private let bar = NSProgressIndicator()
     private let cancel = WorkspaceButton("拒绝", symbol: "xmark.circle", kind: .danger)
     private let send = WorkspaceButton("选择文件发送…", kind: .secondary)
     private let receive = WorkspaceButton("允许发来一个文件", kind: .secondary)
     private var picker: NSOpenPanel?
-    private var confirmation: NSAlert?
+    private var confirmation: WorkspaceAlert?
     private var secondsLeft = 60
     var canChooseSource: Bool { !send.isHidden }
     var canChooseDestination: Bool { !receive.isHidden && current?.stage == .destination }
@@ -33,16 +34,13 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
         subtitle.textColor = .secondaryLabelColor
         detail.font = .systemFont(ofSize: 13)
         for field in [headline, subtitle, detail] { field.lineBreakMode = .byCharWrapping }
-        icon.image = WorkspaceStyle.icon("arrow.up.arrow.down", WorkspaceStyle.accent, size: 28)
-        icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.setAccessibilityElement(false)
         divider.boxType = .separator
-        divider.frame = .init(x: 24, y: 68, width: SharingPanel.width - 48, height: 1)
+        divider.frame = .init(x: SharingPanel.inset, y: SharingPanel.dividerY, width: SharingPanel.bodyWidth, height: 1)
         bar.setAccessibilityLabel("本次文件传输进度")
         bar.isIndeterminate = false
         bar.minValue = 0
         bar.maxValue = 1
-        bar.frame = .init(x: 24, y: 82, width: SharingPanel.width - 48, height: 12)
+        bar.frame = .init(x: SharingPanel.inset, y: SharingPanel.dividerY + 16, width: SharingPanel.bodyWidth, height: 12)
         bar.isHidden = true
         cancel.controlSize = .large
         for (button, selector) in [
@@ -52,27 +50,30 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
             button.action = selector
         }
         cancel.keyEquivalent = "\u{1b}"
-        cancel.frame = SharingPanel.actionFrame(x: 18, width: 110)
-        send.frame = SharingPanel.actionFrame(x: 324, width: 166)
+        cancel.frame = SharingPanel.actionFrame(x: SharingPanel.inset, width: 110)
+        send.frame = SharingPanel.actionFrame(x: SharingPanel.width - SharingPanel.inset - 164, width: 164)
         WorkspaceStyle.help(send, "从本机选一个文件，核对后再发给对方。对方看不到你的文件夹。")
-        for v: NSView in [icon, headline, subtitle, detail, bar, divider, send, receive, cancel] { root.addSubview(v) }
+        for v: NSView in [icon, completeIcon, headline, subtitle, detail, bar, divider, send, receive, cancel] { root.addSubview(v) }
     }
 
     private func arrangeContent() {
         let w = SharingPanel.textWidth
         let x = SharingPanel.column
-        let y: CGFloat = bar.isHidden ? 84 : 106
-        let detailHeight = SharingPanel.height(detail)
+        let bottom = cancel.isHidden ? SharingPanel.inset : SharingPanel.dividerY + 16
+        bar.setFrameOrigin(.init(x: SharingPanel.inset, y: bottom))
+        let y = bottom + (bar.isHidden ? 0 : 26)
+        let detailHeight = SharingPanel.height(detail, width: SharingPanel.bodyWidth)
         let subtitleHeight = SharingPanel.height(subtitle)
         let titleHeight = SharingPanel.height(headline)
-        let subtitleY = y + detailHeight + 12
+        let subtitleY = y + detailHeight + 14
         let titleY = subtitleY + subtitleHeight + 4
         let top = titleY + titleHeight
         window?.setContentSize(.init(width: SharingPanel.width, height: top + SharingPanel.inset))
         headline.frame = .init(x: x, y: titleY, width: w, height: titleHeight)
         subtitle.frame = .init(x: x, y: subtitleY, width: w, height: subtitleHeight)
-        detail.frame = .init(x: x, y: y, width: w, height: detailHeight)
-        icon.frame = .init(x: 24, y: top - 38, width: 36, height: 36)
+        detail.frame = .init(x: SharingPanel.inset, y: y, width: SharingPanel.bodyWidth, height: detailHeight)
+        icon.setFrameOrigin(.init(x: SharingPanel.inset, y: top - 40))
+        completeIcon.frame = icon.frame
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
@@ -94,16 +95,16 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
         let newlyOffered = state.stage == .destination && current?.stage != .destination
         current = state
         let name = state.name ?? "单个文件"
-        let route = state.direct ? "P2P 直连" : "中转"
+        let route = state.direct ? "直连" : "中转"
         let bytes = ByteCountFormatter.string(fromByteCount: Int64(clamping: state.size ?? 0), countStyle: .file)
-        headline.stringValue = "“\(state.peer)”请求传输文件"
-        subtitle.stringValue = "已加密 · \(route) · 设备名由对方填写"
+        let role = state.direction == .download ? "发给" : "来自"
+        subtitle.stringValue = "\(role) \(state.peer) · 已加密 · \(route)"
         send.isHidden = state.stage != .requested
         receive.isHidden = state.stage != .requested && state.stage != .destination
         if needsLayout {
             receive.rename(state.stage == .requested ? "允许发来一个文件" : "选择保存位置…")
             WorkspaceStyle.apply(state.stage == .destination ? .primary : .secondary, to: receive)
-            receive.frame = SharingPanel.actionFrame(x: state.stage == .requested ? 150 : 324, width: 166)
+            receive.frame = SharingPanel.actionFrame(x: send.frame.minX - (state.stage == .requested ? 174 : 0), width: 164)
             WorkspaceStyle.help(receive, state.stage == .requested
                 ? "允许对方发来一个文件。看到文件名和大小后，再选保存位置。不了解来源时建议拒绝。"
                 : "选择本机文件夹后开始接收，不覆盖同名文件。取消选择后还可以重选。")
@@ -113,32 +114,40 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
         }
         cancel.rename(state.stage == .requested ? "拒绝" : "取消传输")
         cancel.isEnabled = state.stage != .completed
+        cancel.isHidden = state.stage == .completed
+        divider.isHidden = cancel.isHidden
+        icon.isHidden = cancel.isHidden
+        completeIcon.isHidden = !icon.isHidden
         bar.isHidden = state.stage != .transferring && state.stage != .completed
         switch state.stage {
         case .requested:
-            detail.stringValue = "只传一个文件，不共享屏幕或目录。不认识对方请拒绝。\n剩余 \(secondsLeft) 秒，请确认发送文件或允许对方发来文件。"
-        case .preparing: detail.stringValue = "正在准备本次文件连接…"
+            headline.stringValue = "文件传输请求"
+            subtitle.stringValue += " · 设备名由对方填写"
+            detail.stringValue = "只收发一个文件，不共享屏幕或文件夹。不认识对方请拒绝。\n剩余 \(secondsLeft) 秒，请选择发送或接收。"
+        case .preparing:
+            headline.stringValue = "正在准备文件传输"
+            detail.stringValue = "正在建立本次文件连接…"
         case .waiting:
             if state.direction == .upload {
-                detail.stringValue = "正在等待对方选择文件。\n收到文件名和大小后，请选择保存位置或取消。"
+                headline.stringValue = "等待对方选择文件"
+                detail.stringValue = "收到文件名和大小后，可选择保存位置或取消传输。"
             } else {
-                headline.stringValue = name
-                subtitle.stringValue = "发给 \(state.peer) · 已加密 · \(route)"
-                detail.stringValue = "正在等待对方下载这个文件（\(bytes)）。"
+                headline.stringValue = "等待对方下载文件"
+                detail.stringValue = "\(name)\n文件大小为 \(bytes)。"
             }
         case .destination:
-            subtitle.stringValue = "来自 \(state.peer) · 已加密 · \(route)"
-            headline.stringValue = "是否接收“\(name)”？"
-            detail.stringValue = "文件大小为 \(bytes)。不会覆盖同名文件。\n只接收你信任的文件。"
+            // Preserve even long file names including the extension without
+            // letting them take over the heading and displace the decision.
+            headline.stringValue = "接收这个文件？"
+            detail.stringValue = "\(name)\n文件大小为 \(bytes)。只接收你信任的文件，不会覆盖同名文件。"
         case .transferring, .completed:
-            headline.stringValue = name
-            let role = state.direction == .upload ? "来自" : "发给"
-            subtitle.stringValue = "\(role) \(state.peer) · 已加密 · \(route)"
             let amount = ByteCountFormatter.string(
                 fromByteCount: Int64(clamping: state.completed), countStyle: .file)
-            let verb = state.direction == .upload ? "正在接收" : "正在发送"
-            detail.stringValue = state.receipt ?? (state.completed == state.size
-                ? "数据已传完，正在等待双方确认…" : "\(verb)   \(amount) / \(bytes)")
+            headline.stringValue = state.stage == .completed ? "文件传输完成" :
+                (state.direction == .upload ? "正在接收文件" : "正在发送文件")
+            let status = state.receipt ?? (state.completed == state.size
+                ? "数据已传完，正在等待双方确认…" : "\(amount) / \(bytes)")
+            detail.stringValue = "\(name)\n\(status)"
             bar.doubleValue = (state.size ?? 0) == 0 ? 1 : Double(state.completed) / Double(state.size ?? 1)
         }
         headline.toolTip = headline.stringValue
@@ -184,9 +193,9 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
             guard let self, let host = self.host else { return }
             let size = try SharedFilePolicy.source(url)
             let amount = ByteCountFormatter.string(fromByteCount: Int64(clamping: size), countStyle: .file)
-            let alert = NSAlert()
-            alert.messageText = "允许“\(request.peer)”下载这一个文件？"
-            alert.informativeText = "\(url.lastPathComponent) · \(amount)\n对方不会看到本机目录。传输完毕后，本次授权即结束。"
+            let alert = WorkspaceStyle.alert("arrow.up.doc")
+            alert.messageText = "允许对方下载这个文件？"
+            alert.informativeText = "接收设备　\(request.peer)\n文件　\(url.lastPathComponent) · \(amount)\n\n对方看不到本机目录。传完后，本次授权即结束。"
             guard let owner = self.window, self.confirmation == nil,
                   host.file?.token == request.token, host.file?.stage == .requested else { return }
             let allow = alert.addButton(withTitle: "允许下载（\(self.secondsLeft) 秒）")
@@ -204,14 +213,14 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
                 do {
                     guard try SharedFilePolicy.source(url) == size else { throw ViewerError.invalidFile }
                     try host.offerFile(url, token: request.token)
-                } catch { self.presentError(error) }
+                } catch { self.showWorkspaceError(error) }
             }
         }
     }
     @objc private func chooseFolder() {
         guard let request = current, let host, host.file?.token == request.token else { return }
         if request.stage == .requested {
-            do { try host.offerFile(nil, token: request.token) } catch { presentError(error) }
+            do { try host.offerFile(nil, token: request.token) } catch { showWorkspaceError(error) }
         } else if request.stage == .destination, let job = request.job {
             choose(directory: true, request: request) { [weak host] folder in
                 try host?.acceptFile(folder, token: request.token, job: job)
@@ -238,7 +247,7 @@ final class HostFilePanel: NSWindowController, NSWindowDelegate {
             guard response == .OK, let url = panel.url, self.host?.file?.token == request.token,
                 self.host?.file?.stage == request.stage
             else { return }
-            do { try apply(url) } catch { self.presentError(error) }
+            do { try apply(url) } catch { self.showWorkspaceError(error) }
         }
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {

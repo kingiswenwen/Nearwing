@@ -155,13 +155,20 @@ def validate_bundle(path):
     verify(path)
 
 
+def check_output_directory(target):
+    expected = Path("dist/release") if target.name == "Nearwing.app" else Path("dist")
+    if target.parent != expected or Path("dist").is_symlink() or expected.is_symlink():
+        raise ValueError("Unexpected output directory for this distribution channel")
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 4 and sys.argv[1] == "publish":
         source, target = Path(sys.argv[2]), Path(sys.argv[3])
-        if target.parent not in (Path("dist"), Path("dist/release")) or Path("dist").is_symlink():
-            raise ValueError("Unexpected output directory")
+        check_output_directory(target)
         publish_checked(source, target, validate_bundle)
     elif len(sys.argv) == 2:
-        package(Path(sys.argv[1]))
+        target = Path(sys.argv[1])
+        check_output_directory(target)
+        package(target)
     else:
         raise SystemExit("Expected a local bundle or publish <candidate> <target>")

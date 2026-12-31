@@ -63,7 +63,18 @@ memory: test release
 
 # Assemble outside dist. Publish a signed, verified build atomically so the
 # last working version is available throughout compilation and on failure.
+# Ordinary packages use the unnumbered artwork. Only a development build
+# or the explicit local delivery workflow should select the numbered app.
+NEARWING_PRIVATE_DEVELOPMENT ?= 0
+ifeq ($(NEARWING_PRIVATE_DEVELOPMENT),1)
 NEARWING_CHANNEL ?= development
+else ifneq ($(NEARWING_PRIVATE_DEVELOPMENT),0)
+$(error NEARWING_PRIVATE_DEVELOPMENT must be 0 or 1)
+endif
+ifneq ($(filter deliver,$(MAKECMDGOALS)),)
+NEARWING_CHANNEL ?= development
+endif
+NEARWING_CHANNEL ?= release
 BUILD_NUMBER := $(shell plutil -extract CFBundleVersion raw App/Info.plist)
 APP_VERSION := $(shell plutil -extract CFBundleShortVersionString raw App/Info.plist)
 ifeq ($(NEARWING_CHANNEL),development)

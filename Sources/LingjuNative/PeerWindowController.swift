@@ -527,7 +527,7 @@ final class PeerWindowController: NSWindowController, NSWindowDelegate, NSTextFi
             && !(settings.access.clipboard && settings.access.input && control.state == .on) {
             return HostExchange()
         }
-        let dialog = NSAlert()
+        let dialog = WorkspaceStyle.alert("slider.horizontal.3")
         dialog.messageText = hosting ? "本次直连允许哪些功能？" : "选择本次直连请求"
         dialog.informativeText = hosting
             ? "勾选任一项后，除校验密码外，每次连接还需本机确认。文件单独连接，不共享目录。关闭窗口即停止直连。"

@@ -958,7 +958,7 @@ enum HostBridgeSmoke {
         else { throw ViewerError.pairingUnavailable }
         if explicitManual {
             let choice = AuthenticationPrompt.attachDesktopChoice(
-                to: NSAlert(), access: settings.access, pairedDevice: favorite)
+                to: WorkspaceAlert(), access: settings.access, pairedDevice: favorite)
             try check(shortcut.autoClipboard && choice.method.indexOfSelectedItem == 2)
             try check(choice.clipboard.indexOfSelectedItem == 2)
             choice.clipboard.selectItem(at: 1)
@@ -979,7 +979,7 @@ enum HostBridgeSmoke {
         if hostSendsFirst && !paired {
             // Both profiles allow automatic sync. The explicit manual
             // selection for this visit must narrow the negotiated scope.
-            let choice = AuthenticationPrompt.attachDesktopChoice(to: NSAlert(), access: settings.access)
+            let choice = AuthenticationPrompt.attachDesktopChoice(to: WorkspaceAlert(), access: settings.access)
             choice.method.selectItem(at: 1)
             choice.syncChoice()
             choice.clipboard.selectItem(at: 1)

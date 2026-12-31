@@ -529,12 +529,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
                 let note = updated.checkSummary + "\n\n公钥指纹\n" + updated.fingerprint
                     + "\n\n请与另一端核对。开源版登记信息不加密。若不一致，请取消并导入同一份 .lingju 文件。"
                     + (saved.server == nil ? "" : "\n保存会断开旧会话，原被控授权不会自动迁移。")
-                guard confirm("确认服务器和注册方式？", note, "核对后保存") else { return }
+                guard confirm("确认服务器和登记方式？", note, "核对后保存") else { return }
             } else if let original = saved.server, let updated = next.server,
                 original.publicKey != updated.publicKey || original.directoryProtocol != updated.directoryProtocol
             {
                 let changes = SettingsDiff.describe(from: saved, to: next)
-                guard confirm("确认更换服务器身份或注册方式？", changes + "\n\n请通过可信方式核对新指纹。保存会断开旧会话，原被控授权不会自动迁移。", "核对后保存") else {
+                guard confirm("确认更换服务器身份或登记方式？", changes + "\n\n请通过可信方式核对新指纹。保存会断开旧会话，原被控授权不会自动迁移。", "核对后保存") else {
                     return
                 }
             }
@@ -702,7 +702,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     func windowWillClose(_ notification: Notification) { onClose?() }
 
     private func confirm(_ title: String, _ message: String, _ action: String, cancel: Bool = true) -> Bool {
-        let alert = NSAlert()
+        let destructive = action == "恢复默认" || action == "放弃更改"
+        let alert = WorkspaceStyle.alert(destructive ? "arrow.counterclockwise" : "slider.horizontal.3", warning: destructive)
         alert.messageText = title
         alert.informativeText = message
         let help: String
@@ -714,7 +715,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
         case "放弃更改": help = "关闭设置窗口，丢弃所有尚未保存的修改。"
         default: help = "关闭提示，回到当前设置。"
         }
-        WorkspaceStyle.help(alert.addButton(withTitle: action), help)
+        let accept = alert.addButton(withTitle: action)
+        accept.hasDestructiveAction = destructive
+        WorkspaceStyle.help(accept, help)
         if cancel {
             WorkspaceStyle.help(alert.addButton(withTitle: "取消"), "关闭提示，保留当前草稿和已保存的设置。")
         }
@@ -722,7 +725,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     }
 
     private func show(_ error: Error) {
-        let alert = NSAlert()
+        let alert = WorkspaceStyle.alert("exclamationmark.triangle", warning: true)
         alert.messageText = "请检查配置"
         alert.informativeText = error.localizedDescription
         WorkspaceStyle.help(alert.addButton(withTitle: "好"), "关闭提示，回到设置检查填写的内容。")

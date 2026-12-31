@@ -193,19 +193,20 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         super.init(window: panel)
         panel.delegate = self
         let (top, form, bottom, _) = HostForm.install(in: panel, header: 120, minimum: 568)
-        top.put(WorkspaceStyle.text("系统权限", 22, .semibold), 24, 16, 172, 31)
+        top.put(DialogIcon(symbol: "lock.shield"), 24, 22, 40, 40)
+        top.put(WorkspaceStyle.text("系统权限", 19, .semibold), 76, 16, 128, 26)
         checked.font = .systemFont(ofSize: 12, weight: .medium)
         checked.textColor = .secondaryLabelColor
         checked.alignment = .right
         checked.setAccessibilityIdentifier("permission-check-time")
-        top.put(checked, 204, 24, 452, 21)
-        result.font = .systemFont(ofSize: 14, weight: .medium)
+        top.put(checked, 210, 20, 446, 21)
+        result.font = .systemFont(ofSize: 13, weight: .medium)
         result.setAccessibilityIdentifier("permission-guide-status")
-        top.put(result, 24, 51, 632, 22)
+        top.put(result, 76, 45, 580, 22)
         advice.setAccessibilityIdentifier("permission-next-step")
         advice.font = .systemFont(ofSize: 13)
         advice.textColor = .secondaryLabelColor
-        top.put(advice, 24, 76, 632, 39)
+        top.put(advice, 76, 71, 580, 39)
 
         form.section("共享屏幕", "display", 24, 4, 172)
         screenButton.target = self
@@ -253,7 +254,7 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         repair.setAccessibilityIdentifier("permission-repair-step")
         repair.font = .systemFont(ofSize: 13)
         form.put(repair, 40, 263, 600, 41)
-        form.note("仅查看时都不用开。全局辅助功能可控制整台 Mac 和所有应用，建议保持关闭。", 40, 308, 600)
+        form.note("仅查看时无需键鼠权限。全局辅助功能可控制整台 Mac 和所有应用，建议保持关闭。", 40, 308, 600)
         sendButton.target = self
         sendButton.action = #selector(askPost)
         sendButton.setAccessibilityIdentifier("guide-request-post")
@@ -298,16 +299,16 @@ final class PermissionGuide: NSWindowController, NSWindowDelegate {
         form.put(scope, 40, 497, 600, 20)
         form.note("系统设置点 ＋ 后可用 ⇧⌘G 粘贴路径。无需输入监控。只将已退出的多余副本移到废纸篓，不要重置身份。", 40, 519, 600, height: 36)
 
-        let retry = WorkspaceButton("重新检查", kind: .secondary, target: self, action: #selector(recheck))
+        let retry = WorkspaceButton("重新检查", symbol: "arrow.clockwise", kind: .primary, target: self, action: #selector(recheck))
         retry.keyEquivalent = "r"
         retry.keyEquivalentModifierMask = .command
         retry.setAccessibilityIdentifier("permission-guide-refresh")
         WorkspaceStyle.help(retry, "重新读取这个副本的权限，不会申请新授权。改过系统设置后按 ⌘R 复查。")
-        bottom.putAction(retry, x: 24, width: 128)
+        bottom.putAction(retry, x: 524, width: 132)
         let done = WorkspaceButton("关闭", kind: .secondary, target: self, action: #selector(dismissPanel))
         done.keyEquivalent = "\u{1b}"
         WorkspaceStyle.help(done, "关闭此窗口。尚在进行的验证或选屏会取消，已获得的系统权限不变。")
-        bottom.putAction(done, x: 534, width: 122)
+        bottom.putAction(done, x: 418, width: 96)
         recheck()
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }

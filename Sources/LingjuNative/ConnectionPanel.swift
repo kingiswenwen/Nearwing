@@ -34,39 +34,42 @@ final class ConnectionPanel: NSWindowController, NSWindowDelegate {
             let background = WorkspaceStyle.card()
             place(background, x, y, width, height)
         }
-        subtitle.font = .systemFont(ofSize: 16, weight: .semibold)
+        place(DialogIcon(symbol: "waveform.path.ecg"), 24, 596, 40, 40)
+        place(WorkspaceStyle.text("连接质量", 19, .semibold), 76, 614, 285, 26)
+        subtitle.font = .systemFont(ofSize: 13)
+        subtitle.textColor = .secondaryLabelColor
         subtitle.setAccessibilityLabel("连接路径")
-        place(subtitle, 24, 604, 347, 30)
+        place(subtitle, 76, 590, 482, 21)
         status.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
         status.alignment = .right
         status.textColor = .secondaryLabelColor
         WorkspaceStyle.help(status, "显示连接状态和获准后的时长。连接结束后保留最后一次统计。")
-        place(status, 378, 608, 180, 22)
+        place(status, 378, 616, 180, 22)
         let metrics = [
             ("往返时间 RTT", "arrow.left.arrow.right", "消息来回一趟要多久。数值越小越快，实际操作还要等画面更新。"),
             ("提交帧率", "rectangle.stack", "每秒交给系统显示的画面数，实际屏幕刷新可能不同。"),
             ("视频码率", "waveform.path.ecg", "视频每秒占用的带宽，不含声音和网络协议开销。")
         ]
-        box(24, 504, 534, 84)
+        box(24, 504, 534, 72)
         for (i, metric) in metrics.enumerated() {
             let x = 24 + CGFloat(i) * 178
             if i > 0 {
                 let rule = NSBox()
                 rule.boxType = .separator
-                place(rule, x, 520, 1, 52)
+                place(rule, x, 518, 1, 44)
             }
             let icon = NSImageView()
             icon.image = WorkspaceStyle.icon(metric.1, WorkspaceStyle.accent, size: 14)
             icon.setAccessibilityElement(false)
-            place(icon, x + 16, 552, 20, 20)
+            place(icon, x + 16, 545, 20, 20)
             let label = WorkspaceStyle.text(metric.0, 12, .medium, .secondaryLabelColor)
             WorkspaceStyle.help(label, metric.2)
-            place(label, x + 41, 552, 127, 20)
+            place(label, x + 41, 545, 127, 20)
             let value = NSTextField(labelWithString: "—")
             value.font = .monospacedDigitSystemFont(ofSize: 20, weight: .semibold)
             value.setAccessibilityLabel(metric.0)
             WorkspaceStyle.help(value, metric.2)
-            place(value, x + 16, 517, 149, 30)
+            place(value, x + 16, 512, 149, 30)
             cards.append(value)
         }
         let labels = ["显示器", "画面与编码", "视频接收量", "建连与身份校验", "等待确认或验证", "获准到首帧", "RTT 中位数 / P95", "已提交 / 未提交", "等待关键帧", "清理显示队列", "画面间隔 ≥ 50 ms"]
@@ -103,19 +106,22 @@ final class ConnectionPanel: NSWindowController, NSWindowDelegate {
         }
         let note = NSTextField(
             wrappingLabelWithString:
-                "“—”表示暂时没有数据。帧率只统计交给系统的画面，声音渲染不代表扬声器实际发声。复制的摘要不含设备信息、画面或声音内容。")
+                "“—”表示暂无数据。帧率按提交给系统的画面统计，声音渲染不代表扬声器已发声。复制的摘要不含设备信息、画面或声音内容。")
         note.font = .systemFont(ofSize: 12)
         note.textColor = .secondaryLabelColor
-        place(note, 26, 61, 530, 46)
+        place(note, 26, 71, 530, 38)
+        let divider = NSBox()
+        divider.boxType = .separator
+        place(divider, 24, 65, 534, 1)
         copyButton.target = self
         copyButton.action = #selector(copySummary)
         copyButton.isEnabled = false
         WorkspaceStyle.help(copyButton, "把本次连接的统计复制到剪贴板，方便排查卡顿。不会自动发送给别人。")
-        place(copyButton, 374, 15, 184, WorkspaceStyle.actionHeight)
+        place(copyButton, 400, 13, 158, WorkspaceStyle.actionHeight)
         let close = WorkspaceButton("关闭", kind: .secondary, target: self, action: #selector(dismiss))
         close.keyEquivalent = "\u{1b}"
         WorkspaceStyle.help(close, "关闭诊断窗口，远程桌面继续运行。")
-        place(close, 24, 15, 96, WorkspaceStyle.actionHeight)
+        place(close, 294, 13, 96, WorkspaceStyle.actionHeight)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
@@ -125,6 +131,7 @@ final class ConnectionPanel: NSWindowController, NSWindowDelegate {
         subtitle.stringValue = current.route
         subtitle.toolTip = current.route + "。显示本次实际连接路径，待确认时尚无结果。"
         status.stringValue = (ended ? "已结束" : (current.approved ? "已加密" : "连接中")) + "  ·  " + current.elapsed
+        status.textColor = ended ? .secondaryLabelColor : current.approved ? WorkspaceStyle.positive : WorkspaceStyle.actionText
         let ms = ConnectionSnapshot.ms
         for (label, text) in zip(cards, [ms(current.rtt), current.frameLabel, current.rateLabel]) {
             label.stringValue = text

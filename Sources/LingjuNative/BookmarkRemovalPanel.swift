@@ -28,21 +28,21 @@ import AppKit
         isReleasedWhenClosed = false
 
         message.stringValue = "移除收藏“\(device.alias)”？"
-        message.font = .systemFont(ofSize: 17, weight: .semibold)
-        detail.stringValue = "设备 ID \(Device.prettyID(device.id))\n仅从本机列表移除，保留配对密钥和对方的信任设置。"
-        detail.font = .systemFont(ofSize: 13)
-        detail.textColor = .secondaryLabelColor
-        for label in [message, detail] {
-            label.alignment = .center
-            label.preferredMaxLayoutWidth = 312
-            label.widthAnchor.constraint(equalToConstant: 312).isActive = true
-        }
+        let form = BookmarkForm(message, symbol: "star.slash", color: WorkspaceStyle.caution)
+        detail.stringValue = "设备 ID  " + Device.prettyID(device.id)
+        detail.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        form.append(detail, height: 18, spacing: 14)
+        let note = WorkspaceStyle.text("仅从本机移除收藏，配对密钥和对方的信任设置会保留。", 13, .regular, .secondaryLabelColor)
+        form.append(note, height: 18, spacing: 6)
         for button in [cancelButton, removeButton] {
             button.controlSize = .large
             button.target = self
         }
-        WorkspaceStyle.apply(.primary, to: cancelButton)
+        WorkspaceStyle.apply(.secondary, to: cancelButton)
         WorkspaceStyle.apply(.danger, to: removeButton)
+        // AppKit accents the default Cancel button. Keep the irreversible
+        // choice identifiable without giving it an equally strong fill.
+        if #available(macOS 26, *) { removeButton.tintProminence = .secondary }
         WorkspaceStyle.help(cancelButton, "保留这条收藏。按回车或 Esc 也可以取消。")
         WorkspaceStyle.help(removeButton, "从本机收藏中移除这台设备，保留配对。要撤销信任，请在被控端操作。")
         cancelButton.action = #selector(cancelOperation(_:))
@@ -52,20 +52,7 @@ import AppKit
         setAccessibilityCancelButton(cancelButton)
         removeButton.action = #selector(confirmRemoval)
 
-        let actions = NSStackView(views: [cancelButton, removeButton])
-        actions.distribution = .fillEqually
-        actions.spacing = 12
-        let icon = NSImageView()
-        icon.image = WorkspaceStyle.icon("star.slash", .secondaryLabelColor, size: 28)
-        icon.setAccessibilityElement(false)
-        let stack = NSStackView(views: [icon, message, detail, actions])
-        stack.orientation = .vertical
-        actions.widthAnchor.constraint(equalTo: message.widthAnchor).isActive = true
-        stack.spacing = 10
-        stack.setCustomSpacing(20, after: detail)
-        stack.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 20, right: 24)
-        setContentSize(stack.fittingSize)
-        contentView = stack
+        form.install(in: self, cancel: cancelButton, action: removeButton)
     }
 
     // The editor resumes its unsaved draft on cancellation. The list uses a sheet.

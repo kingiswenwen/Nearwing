@@ -255,7 +255,7 @@ extension AudioTests {
 extension AudioTests {
     @MainActor @Test func passwordAudioMustBeRequestedAfterChangingModesAndRequiresViewerConsent() throws {
         _ = NSApplication.shared
-        let alert = NSAlert()
+        let alert = WorkspaceAlert()
         var access = try ClientSettings.defaults().access
         access.audio = true
         let choice = AuthenticationPrompt.attachDesktopChoice(to: alert, access: access)
@@ -286,7 +286,7 @@ extension AudioTests {
         settings.access.pairedAudio = false
         settings.access.audio = false
         #expect(try !ViewerRequest(device, settings, usePassword: true, audio: true).audio)
-        let disabled = AuthenticationPrompt.attachDesktopChoice(to: NSAlert(), access: settings.access)
+        let disabled = AuthenticationPrompt.attachDesktopChoice(to: WorkspaceAlert(), access: settings.access)
         disabled.audio.state = .on
         #expect(disabled.audio.isHidden && !disabled.requestsAudio)
     }

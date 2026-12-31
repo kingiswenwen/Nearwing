@@ -601,7 +601,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                     confirmFiles(device: device, server: server, saved: true)
                 }
             }
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     @objc private func doubleClickDevice() {
@@ -650,7 +650,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 try reloadSettings()
                 return
             }
-            let prompt = NSAlert()
+            let prompt = WorkspaceStyle.alert("star")
             prompt.messageText = "将 \(list.count) 台离线收藏复制到当前服务器？"
             prompt.informativeText =
                 "请在设置中确认这些 ID 所属的服务器（配置核对码 \(destination.comparisonCode)）。同名 ID 不会被覆盖，原收藏会保留。\n\n"
@@ -660,7 +660,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             guard prompt.runModal() == .alertFirstButtonReturn else { return }
             try book.importLocal(list, from: store)
             try reloadSettings()
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     private func reloadSettings() throws {
@@ -816,7 +816,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 if let issue = error as? DeviceIssue, issue != .stale {
                     dialog.showError(issue)
                 } else {
-                    presentError(error)
+                    showWorkspaceError(error)
                     return
                 }
             }
@@ -838,7 +838,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         owner.beginSheet(BookmarkRemovalPanel(device: device)) { [weak self, weak owner] choice in
             guard let self, let owner, owner === self.window, owner.isVisible, NSApp.isActive else { return }
             do { try self.finishRemoval(choice, device: device, snapshot: snapshot) }
-            catch { self.presentError(error) }
+            catch { self.showWorkspaceError(error) }
         }
     }
 
@@ -866,7 +866,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     func focusID() {
         do { try reloadSettings() } catch {
-            presentError(error)
+            showWorkspaceError(error)
             return
         }
         showWindow(nil)
@@ -911,7 +911,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             } else {
                 confirmView(device: target.device, server: server, saved: target.saved)
             }
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     @objc private func requestFiles() {
@@ -928,7 +928,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             guard configuration.access.files else { settings(.permissions); return }
             if let current = transfer, let target = current.targetID {
                 if target != device.id {
-                    let notice = NSAlert()
+                    let notice = WorkspaceStyle.alert("folder")
                     notice.messageText = "已有其他设备的文件传输窗口"
                     notice.informativeText = "请先完成或取消当前传输并关闭原窗口，再连接这台设备。"
                     WorkspaceStyle.help(notice.addButton(withTitle: "返回原窗口"), "回到已有的文件窗口，不建立第二个连接。")
@@ -947,10 +947,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             NSApp.activate()
             owner.deminiaturize(nil)
             owner.makeKeyAndOrderFront(nil)
-            let confirm = NSAlert()
-            confirm.messageText = "向“\(device.alias)”请求文件传输？"
-            confirm.informativeText =
-                "设备 ID：\(device.id)\n配置核对码：\(server.comparisonCode)\n\n对方需开启「单文件传输」，并在本机选择发送或接收。每次只允许一个文件，不共享目录。"
+            let confirm = WorkspaceStyle.alert("folder")
             let choice = try FileAccessChoice(to: confirm, device: device, saved: saved, settings: snapshot)
             let send = confirm.addButton(withTitle: "请求传输")
             WorkspaceStyle.help(send, "请求收发一个文件，对方同意后再选择文件和保存位置。")
@@ -966,7 +963,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                       owner === self.window else { return }
                 self.startFileRequest(choice, device: device, server: server, saved: saved, snapshot: snapshot)
             }
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     // The same ID cannot serve a second channel. A file request must never
@@ -978,7 +975,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         viewer.showWindow(nil)
         guard let owner = viewer.window else { return false }
         if let sheet = owner.attachedSheet { sheet.makeKeyAndOrderFront(nil); return false }
-        let alert = NSAlert()
+        let alert = WorkspaceStyle.alert("desktopcomputer")
         alert.messageText = "请先断开这台 Mac 的桌面连接"
         alert.informativeText = "同一台 Mac 暂不支持同时连接桌面和传输文件。当前桌面已保留，未发起文件请求。\n\n如需传文件，请先在桌面窗口点「断开」，再从收藏或文件页请求传输。"
         WorkspaceStyle.help(alert.addButton(withTitle: "返回桌面"), "回到当前的桌面会话，不请求传输文件。")
@@ -1010,15 +1007,19 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             }
             transfer = panel
             panel.showWindow(nil)
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     private func pairing(_ device: Device) throws {
         let snapshot = configuration
         let pair = try ViewerPair(configuration, id: device.id)
-        let dialog = NSAlert()
-        dialog.messageText = "配对这台 Mac 与“" + device.alias + "”"
-        dialog.informativeText = "私钥只保存在本机钥匙串。配对后点「连接」或「快速连接」，按访问权限请求键鼠、手动或自动收发文本和配对声音。仅查看或更改本次请求，请选「连接桌面…」。文件传输也可使用配对验证，对方仍需逐次确认文件。"
+        let dialog = WorkspaceStyle.alert("link")
+        dialog.messageText = "与“" + device.alias + "”配对"
+        dialog.informativeText = "私钥只保存在本机钥匙串。把公钥交给对方，双方核对指纹后再信任。"
+        dialog.accessoryView = DialogSections([
+            ("display", "桌面访问", "配对快连会按已保存的权限请求键鼠、文本和声音。只想查看或调整本次权限，请选「连接桌面…」。"),
+            ("folder", "文件收发", "可以用配对验证身份，每次传文件仍需对方单独同意。")
+        ])
         WorkspaceStyle.help(dialog.addButton(withTitle: "显示配对公钥"), "生成或读取本机配对公钥，交给被控端核对，私钥保留在钥匙串。")
         WorkspaceStyle.help(dialog.addButton(withTitle: "取消"), "返回上一步，放弃本次操作。")
         WorkspaceStyle.help(dialog.addButton(withTitle: "忘记本机配对…"), "确认后删除本机的配对密钥。对方仍需单独撤销信任。")
@@ -1026,7 +1027,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         guard let server = snapshot.server, snapshot == configuration, try store.load() == snapshot else { throw DeviceIssue.stale }
         try verifyTarget(device: device, server: server, saved: true)
         if answer == .alertThirdButtonReturn {
-            let forget = NSAlert()
+            let forget = WorkspaceStyle.alert("key", warning: true)
             forget.messageText = "删除本机配对密钥？"
             forget.informativeText = "下次需要重新配对。若要撤销已经授予的信任，请在对方 Mac 停止被控并选择「撤销设备信任」。"
             WorkspaceStyle.help(forget.addButton(withTitle: "取消"), "返回上一步，放弃本次操作。")
@@ -1049,9 +1050,15 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         pairing[device.id] = .local
         refreshRow(device.id)
         let key = try ViewerPair.parse(code, for: device.id)
-        let info = NSAlert()
+        let info = WorkspaceStyle.alert("checkmark.shield")
         info.messageText = "核对公钥指纹"
-        info.informativeText = ViewerPair.fingerprint(key) + "\n在对方 Mac 的「被控设置 → 无人值守」点「添加可信设备」或「重新配对」，粘贴公钥并核对指纹。仅显示公钥不会获得访问权限。"
+        info.informativeText = "在对方 Mac 的「被控设置 → 无人值守」中添加或重新配对设备。粘贴公钥后逐字核对，显示公钥本身不会授予访问权限。"
+        let fingerprint = WorkspaceStyle.text(ViewerPair.fingerprint(key), 16, .medium)
+        fingerprint.font = .monospacedSystemFont(ofSize: 16, weight: .medium)
+        fingerprint.alignment = .center
+        fingerprint.isSelectable = true
+        fingerprint.frame = NSRect(x: 0, y: 0, width: 396, height: 26)
+        info.accessoryView = fingerprint
         WorkspaceStyle.help(info.addButton(withTitle: "复制配对公钥"), "复制公钥给被控端，双方核对指纹后由被控端确认。")
         WorkspaceStyle.help(info.addButton(withTitle: "关闭"), "关掉此说明，不更改配对状态。")
         if info.runModal() == .alertFirstButtonReturn {
@@ -1065,7 +1072,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         confirmView(device: device, server: server, quickPair: true)
     }
 
-    static func addDesktopActions(to alert: NSAlert, allowControl: Bool) {
+    static func addDesktopActions(to alert: WorkspaceAlert, allowControl: Bool) {
         let view = alert.addButton(withTitle: "仅查看")
         WorkspaceStyle.help(view, "第一次推荐仅查看。你能看到画面，不能操作对方的键盘和鼠标。")
         view.setAccessibilityIdentifier("desktop-request-view")
@@ -1122,29 +1129,11 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             NSApp.activate()
             owner.deminiaturize(nil)
             owner.makeKeyAndOrderFront(nil)
-            let confirm = NSAlert()
-            confirm.messageText = "连接“\(device.alias)”？"
-            let auth = AuthenticationPrompt.attachDesktopChoice(to: confirm, access: snapshot.access,
-                                                                pairedDevice: pairedDevice)
-            let mode = snapshot.access.input
-                ? "回车仅查看，⌘回车请求控制。对方允许后，在画面上方点「启用键鼠」。"
-                : "当前仅查看画面。如需控制，可先在设置的「访问权限」中开启键盘与鼠标。"
-            confirm.informativeText = "设备 ID：\(device.id)\n配置核对码：\(server.comparisonCode)\n\n" + mode
-            if !saved { confirm.informativeText += "\n此次连接不会收藏或自动重连。" }
-            if pairingLocked { confirm.informativeText += "\n本机配对密钥不可用。请解锁钥匙串后重试，或手动选择其他验证方式。" }
+            let confirm = WorkspaceStyle.alert("desktopcomputer")
+            let auth = AuthenticationPrompt.reviewDesktop(
+                to: confirm, device: device, server: server, saved: saved, access: snapshot.access,
+                pairedDevice: pairedDevice, pairingLocked: pairingLocked)
             Self.addDesktopActions(to: confirm, allowControl: snapshot.access.input)
-            if snapshot.access.syncsText {
-                confirm.informativeText += "\n剪贴板仅在请求控制时可用。自动同步会覆盖剪贴板，切换 App 后仍会继续，请勿复制密码。对方未开启自动同步时改为手动收发。"
-            } else if snapshot.access.input && snapshot.access.clipboard {
-                confirm.informativeText += "\n手动收发需请求控制。自动同步请先在「设置 → 访问权限」开启。"
-            } else {
-                confirm.informativeText += "\n剪贴板需先在「设置 → 访问权限」开启键鼠和共享剪贴板。"
-            }
-            if !snapshot.access.audio {
-                confirm.informativeText += "\n如需声音，请先在「设置 → 访问权限」开启系统音频。"
-            } else if pairedDevice != nil {
-                confirm.informativeText += "\n本次声音可单独勾选，需对方在被控设置中允许。"
-            }
             // Bind the confirmation to the original window and settings. A delayed
             // sheet response cannot act on another server, target or reopened UI.
             confirm.beginSheetModal(for: owner) { [weak self, weak owner] choice in
@@ -1154,9 +1143,9 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 do {
                     let request = try auth.request(device, settings: snapshot, control: control)
                     self.openDesktop(request, device: device, server: server, saved: saved, snapshot: snapshot)
-                } catch { self.presentError(error) }
+                } catch { self.showWorkspaceError(error) }
             }
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     private func openDesktop(_ request: ViewerRequest, device: Device, server: ServerProfile,
@@ -1166,7 +1155,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             try verifyTarget(device: device, server: server, saved: saved)
             guard checkTransfer(device) else { return }
             if viewer?.hasLiveSession == true {
-                let warning = NSAlert()
+                let warning = WorkspaceStyle.alert("arrow.left.arrow.right", warning: true)
                 warning.messageText = "断开当前桌面并连接另一台设备？"
                 warning.informativeText = "当前键鼠控制和画面共享将停止。"
                 WorkspaceStyle.help(warning.addButton(withTitle: "切换设备"), "结束当前桌面，改为连接刚选的设备。")
@@ -1201,7 +1190,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                     case .files:
                         self.confirmFiles(device: device, server: server, saved: saved)
                     case .reverse:
-                        let prompt = NSAlert()
+                        let prompt = WorkspaceStyle.alert("arrow.triangle.2.circlepath", warning: true)
                         prompt.messageText = "改由另一台 Mac 控制本机？"
                         prompt.informativeText = "当前桌面会断开。请在本机确认共享屏幕和键鼠范围，再让另一台 Mac 用本机 ID 连接。原会话的授权不会转移。"
                         WorkspaceStyle.help(prompt.addButton(withTitle: "断开并打开被控设置"), "断开远程桌面，再由你选择是否让对方访问这台 Mac。")
@@ -1212,13 +1201,13 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                         panel.close()
                         self.showHost()
                     }
-                } catch { self.presentError(error) }
+                } catch { self.showWorkspaceError(error) }
             }
             panel.onConnectionAction = recovery(for: device, server: server, saved: saved, files: false)
             try panel.start(request, alias: device.alias)
             viewer = panel
             panel.showWindow(nil)
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     // An ID host serves one channel at a time. Do not strand a second
@@ -1227,7 +1216,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         guard let transfer, transfer.targetID == device.id else { return true }
         transfer.window?.deminiaturize(nil)
         transfer.showWindow(nil)
-        let notice = NSAlert()
+        let notice = WorkspaceStyle.alert("folder")
         notice.messageText = "这台设备正在传输文件"
         notice.informativeText = "请先完成或取消传输，再连接远程桌面。"
         WorkspaceStyle.help(notice.addButton(withTitle: "返回文件传输"), "继续原有文件会话，不启动桌面。")
@@ -1266,7 +1255,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                         self.confirmView(device: device, server: server, saved: saved)
                     }
                 }
-            } catch { self.presentError(error) }
+            } catch { self.showWorkspaceError(error) }
         }
     }
 
@@ -1330,27 +1319,26 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         NSPasteboard.general.setString(id, forType: .string)
     }
 
-    @objc func showHelp() {
-        let alert = NSAlert()
+    static func connectionHelp() -> WorkspaceAlert {
+        let alert = WorkspaceStyle.alert("questionmark.circle")
         alert.messageText = "连接两台 Mac"
-        alert.informativeText = """
-            按地址连接（⌘J）
-            两端先加入同一局域网或虚拟网络。被控 Mac 选「允许连接本机」，确认本机地址和连接端口，设置独立密码。取消「仅发测试图」后可选择屏幕并开启共享。
-
-            可粘贴私网连接信息，或填入对方地址、连接端口和校验码。使用外网地址时请选择「公网 / 其他地址」。核对身份后再输入密码。被控端关闭窗口即停止直连。
-
-            设备 ID 连接
-            两台 Mac 使用相同的服务器与公钥。要从另一端控制这台 Mac，在本机「被控设置」选择显示器并开启被控。另一端输入本机 ID，选「请求控制」，看到画面后点「启用键鼠」。交换方向前先断开。
-
-            免重复确认
-            被控端设置「无人值守」和独立访问密码。控制端按 ⌘N 收藏 ID，在「管理 → 配对这台 Mac」取得公钥。被控端添加可信设备并核对指纹。此后从收藏点「连接」。系统单次选屏授权到期后需重选。
-
-            按 ⌃⌥Esc 暂停键鼠。用「快捷键」发送本机保留的组合键。被控端可随时断开。
-            """
+        alert.informativeText = "先选一种连接方式。共享端能随时断开，控制端可按 ⌃⌥Esc 暂停键鼠。"
+        alert.accessoryView = DialogSections([
+            ("link", "按地址连接  ⌘J",
+             "同一局域网或虚拟网络下，对方选「允许连接本机」，用独立密码开启直连。粘贴对方的连接信息，核对校验码后再输入密码。"),
+            ("desktopcomputer", "使用设备 ID  ⌘K",
+             "两端使用相同的服务器和公钥。对方在「被控设置」选屏并开启被控，你输入对方的 ID。首次建议选「仅查看」。"),
+            ("checkmark.shield", "配对常用设备",
+             "对方先设好无人值守密码。按 ⌘N 收藏设备，在「管理」中显示配对公钥。两端核对指纹后，由对方添加信任。")
+        ])
         WorkspaceStyle.help(alert.addButton(withTitle: "完成"), "关闭帮助，回到原来的窗口。")
         WorkspaceStyle.help(alert.addButton(withTitle: "按地址连接"), "直接填写对方的地址、端口和校验码，不需要 ID 服务器。")
         WorkspaceStyle.help(alert.addButton(withTitle: "被控设置"), "决定谁可以访问这台 Mac。首次建议选每次询问。")
-        switch alert.runModal() {
+        return alert
+    }
+
+    @objc func showHelp() {
+        switch Self.connectionHelp().runModal() {
         case .alertSecondButtonReturn: openPeer?()
         case .alertThirdButtonReturn: showHost()
         default: break
@@ -1365,7 +1353,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
         do {
             let profile = try ServerExchange.read(url)
             settings(.server)?.confirmServer(profile)
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     @discardableResult
@@ -1384,7 +1372,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                     let closeViewer =
                         disconnect && (self.viewer?.hasLiveSession == true || self.transfer?.targetID != nil)
                     guard self.access.enabled || closeViewer else { return true }
-                    let prompt = NSAlert()
+                    let prompt = WorkspaceStyle.alert("exclamationmark.triangle", warning: true)
                     prompt.messageText = "保存设置并结束受影响的连接？"
                     var detail: [String] = []
                     if closeViewer { detail.append("当前远程桌面或文件连接会关闭。") }
@@ -1399,7 +1387,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
                 panel.onSave = { [weak self] in
                     guard let self else { return }
                     self.onSettingsSaved?()
-                    do { try self.reloadSettings() } catch { self.presentError(error) }
+                    do { try self.reloadSettings() } catch { self.showWorkspaceError(error) }
                 }
                 panel.onClose = { [weak self, weak panel] in
                     if self?.settingsWindow === panel { self?.settingsWindow = nil }
@@ -1412,7 +1400,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
             panel.showWindow(nil)
             return panel
         } catch {
-            presentError(error)
+            showWorkspaceError(error)
             return nil
         }
     }
@@ -1439,7 +1427,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate, NSTableV
 
     private func openPreview(_ launch: (PreviewWindowController) -> Void) {
         do { try reloadSettings() } catch {
-            presentError(error)
+            showWorkspaceError(error)
             return
         }
         preview?.close()

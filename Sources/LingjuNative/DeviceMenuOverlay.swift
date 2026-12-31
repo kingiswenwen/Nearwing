@@ -45,12 +45,14 @@ import AppKit
         panel.shadow = shadow
 
         // Disabled controls may not receive hover events. Show the remedy in place.
-        let width: CGFloat = 218
+        let width: CGFloat = 236
+        let device = (anchor.superview as? DeviceCell)?.device
+        let headerHeight: CGFloat = device == nil ? 0 : 52
         func itemHeight(_ item: NSMenuItem) -> CGFloat {
             if item.isSeparatorItem { return 9 }
-            return !item.isEnabled && item.toolTip != nil ? 50 : 32
+            return !item.isEnabled && item.toolTip != nil ? 51 : 32
         }
-        let height = menu.items.reduce(CGFloat(12)) { $0 + itemHeight($1) }
+        let height = menu.items.reduce(headerHeight + 12) { $0 + itemHeight($1) }
         let rect = anchor.convert(anchor.bounds, to: workspace)
         let safeTop = workspace.safeAreaInsets.top + 6
         let bottom = bounds.maxY - 8 - height
@@ -63,11 +65,26 @@ import AppKit
                 origin.y = min(bottom, max(safeTop, rect.midY - height / 2))
             }
         }
+        origin.x = min(bounds.width - width - 6, max(6, origin.x))
         panel.frame = NSRect(origin: origin, size: NSSize(width: width, height: height))
         addSubview(panel)
 
         // NSBox content coordinates have their origin at the bottom left.
         var top = height - 7
+        if let device {
+            let icon = DialogIcon(symbol: "desktopcomputer", size: 30)
+            icon.setFrameOrigin(NSPoint(x: 12, y: top - 35))
+            let alias = WorkspaceStyle.text(device.alias, 13, .semibold)
+            alias.toolTip = device.alias
+            alias.frame = NSRect(x: 49, y: top - 20, width: width - 64, height: 18)
+            let number = WorkspaceStyle.text(Device.prettyID(device.id), 12, .regular, .secondaryLabelColor)
+            number.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            number.frame = NSRect(x: 49, y: top - 38, width: width - 64, height: 17)
+            let rule = NSBox(frame: NSRect(x: 12, y: top - 48, width: width - 26, height: 1))
+            rule.boxType = .separator
+            for view in [icon, alias, number, rule] { panel.contentView?.addSubview(view) }
+            top -= headerHeight
+        }
         for (index, item) in menu.items.enumerated() {
             if item.isSeparatorItem {
                 let rule = NSBox(frame: NSRect(x: 12, y: top - 5, width: width - 26, height: 1))
@@ -87,8 +104,8 @@ import AppKit
             if let tip = item.toolTip {
                 WorkspaceStyle.help(button, tip)
                 if !item.isEnabled {
-                    let hint = WorkspaceStyle.text(tip, 11, .regular, .secondaryLabelColor)
-                    hint.frame = NSRect(x: 43, y: top - 46, width: width - 50, height: 17)
+                    let hint = WorkspaceStyle.text(tip, 12, .regular, .secondaryLabelColor)
+                    hint.frame = NSRect(x: 43, y: top - 49, width: width - 52, height: 17)
                     panel.contentView?.addSubview(hint)
                 }
             }

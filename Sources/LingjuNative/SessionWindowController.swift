@@ -778,7 +778,7 @@ final class SessionWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func explain(_ warning: String) {
-        let alert = NSAlert()
+        let alert = WorkspaceStyle.alert("info.circle")
         alert.messageText = warning
         WorkspaceStyle.help(alert.addButton(withTitle: "好"), "关闭说明，返回会话。键鼠保持暂停。")
         alert.runModal()

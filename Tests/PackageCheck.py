@@ -26,6 +26,21 @@ def check_product_identity(metadata, bundle_name):
             and metadata.get("CFBundleDisplayName") == full, "unexpected bundle or display name")
 
 
+def check_icons(resources, development, build=Path(".build")):
+    # Finder and the Dock may select different representations of the app icon.
+    expected = build / ("development/Resources" if development else "Nearwing.bundle/Contents/Resources")
+    for icon in ("Assets.car", "Nearwing.icns"):
+        require((resources / icon).read_bytes() == (expected / icon).read_bytes(),
+                "wrong icon for distribution channel")
+
+
+def check_release_signature(executable):
+    # Inspect locally and never print the certificate holder's identity.
+    details = subprocess.check_output(["codesign", "-dv", "--verbose=4", executable], stderr=subprocess.STDOUT)
+    require(not any(line.startswith((b"Authority=Apple Development:", b"Authority=Mac Developer:"))
+                    for line in details.splitlines()), "development certificate in release bundle")
+
+
 def verify(bundle):
     root = bundle / "Contents"
     app = root / "MacOS/Nearwing"
@@ -47,10 +62,7 @@ def verify(bundle):
             and "CFBundleTypeExtensions" not in docs[0], "do not claim general JSON files")
     check_product_identity(metadata, bundle.name)
     development = metadata.get("NearwingDevelopment", False)
-    expected_icons = Path(".build/development/Resources" if development else ".build/Nearwing.bundle/Contents/Resources")
-    for icon in ("Assets.car", "Nearwing.icns"):
-        require((root / "Resources" / icon).read_bytes() == (expected_icons / icon).read_bytes(),
-                "wrong icon for distribution channel")
+    check_icons(root / "Resources", development)
     require(types[0]["UTTypeDescription"] == docs[0]["CFBundleTypeName"] ==
             "邻翼远程 Nearwing 服务器配置", "inconsistent document branding")
     require("邻翼远程" in metadata.get("NSScreenCaptureUsageDescription", ""),
@@ -126,6 +138,8 @@ def verify(bundle):
         for kind, markers in forbidden.items():
             require(not any(marker in data for marker in markers), f"{path.name} contains {kind}")
     for executable in (app, helper):
+        if not development:
+            check_release_signature(executable)
         linked = subprocess.check_output(["otool", "-L", str(executable)], text=True)
         require(not any(lib in linked.lower() for lib in ("flutter", "sciter", "dartvm", "electron", "webkit")),
                 "unexpected UI runtime")

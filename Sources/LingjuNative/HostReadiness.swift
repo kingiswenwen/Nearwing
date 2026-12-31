@@ -152,12 +152,12 @@ struct HostReadiness: Equatable {
 /// Only shows local checks and the in-memory journal.
 @MainActor
 final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
-    private let titleLabel = WorkspaceStyle.text("", 22, .semibold)
+    private let titleLabel = WorkspaceStyle.text("", 19, .semibold)
     private let note = WorkspaceStyle.text("", 13, .regular, .secondaryLabelColor)
     private let power = WorkspaceStyle.text("", 12, .regular, .secondaryLabelColor)
-    private let copy = WorkspaceButton("复制检查摘要", kind: .secondary)
-    private let journal = WorkspaceButton("本次记录", kind: .secondary)
-    private let erase = WorkspaceButton("清空记录", kind: .danger)
+    private let copy = WorkspaceButton("复制检查摘要", symbol: "doc.on.doc", kind: .secondary)
+    private let journal = WorkspaceButton("本次记录", symbol: "clock.arrow.circlepath", kind: .secondary)
+    private let erase = WorkspaceButton("清空记录", symbol: "trash", kind: .danger)
     private let reportForm: HostForm
     private let reportHeader: HostForm
     private let historyHeader = HostForm()
@@ -189,8 +189,9 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
         super.init(window: panel)
         panel.delegate = self
 
-        top.put(titleLabel, 24, 16, 612, 31)
-        top.put(note, 24, 51, 612, 23)
+        top.put(DialogIcon(symbol: "checklist"), 24, 22, 40, 40)
+        top.put(titleLabel, 76, 16, 560, 26)
+        top.put(note, 76, 45, 560, 23)
         body.section("接听条件", "checklist", 24, 0, 160)
         body.note("只查本机，不会试连、申请权限或更改登录项。", 345, 4, 291)
         body.section("重新登录后", "arrow.clockwise", 24, 344, 300)
@@ -217,8 +218,9 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
         historyHeader.autoresizingMask = .maxYMargin
         historyHeader.isHidden = true
         panel.contentView?.addSubview(historyHeader)
-        historyHeader.put(WorkspaceStyle.text("本次被控记录", 22, .semibold), 24, 16, 612, 31)
-        historyHeader.put(historyLevel, 24, 51, 612, 23)
+        historyHeader.put(DialogIcon(symbol: "clock.arrow.circlepath"), 24, 22, 40, 40)
+        historyHeader.put(WorkspaceStyle.text("本次被控记录", 19, .semibold), 76, 16, 560, 26)
+        historyHeader.put(historyLevel, 76, 45, 560, 23)
         historyForm.frame = body.frame
         historyForm.autoresizingMask = .width
 
@@ -235,13 +237,13 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
         copy.action = #selector(copySummary)
         WorkspaceStyle.help(copy, "将检查结果复制到本机剪贴板，不包含设备名称、ID、服务器、屏幕名称或凭据。")
         bottom.putAction(copy, x: 148, width: 136)
-        let refresh = WorkspaceButton("重新检查", kind: .secondary, target: self, action: #selector(check))
+        let refresh = WorkspaceButton("重新检查", symbol: "arrow.clockwise", kind: .secondary, target: self, action: #selector(check))
         WorkspaceStyle.help(refresh, "设置变更后重新读取本机状态。不会申请权限或试连。")
-        bottom.putAction(refresh, x: 392, width: 120)
+        bottom.putAction(refresh, x: 408, width: 122)
         let finish = WorkspaceButton("完成", kind: .primary, target: self, action: #selector(dismiss))
         finish.keyEquivalent = "\r"
         WorkspaceStyle.help(finish, "关闭检查窗口，保持当前被控状态和设置。")
-        bottom.putAction(finish, x: 520, width: 116)
+        bottom.putAction(finish, x: 540, width: 96)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { nil }
 
@@ -283,6 +285,7 @@ final class HostReadinessPanel: NSWindowController, NSWindowDelegate {
         copy.isHidden = opening
         erase.isHidden = !opening
         journal.rename(opening ? "返回检查" : "本次记录")
+        journal.symbol = opening ? "chevron.left" : "clock.arrow.circlepath"
         WorkspaceStyle.help(journal, opening ? "返回待机检查，保留本次记录。" : "查看这次运行中最近的被控记录，不会启动新的连接。")
     }
 

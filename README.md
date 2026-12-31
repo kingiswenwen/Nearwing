@@ -2,7 +2,7 @@
 
 用一台 Mac 查看或操作另一台已获授权的 Mac。可以按地址直连，也可以通过自选的 RustDesk 服务器按设备 ID 连接。支持收藏设备、切换屏幕、收发文本、单文件传输和共享系统声音。
 
-**0.18.0 · 构建 66**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
+**0.18.0 · 构建 67**　Apple Silicon · macOS 14 及以上 · Swift + AppKit · [AGPL-3.0-only](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
@@ -13,9 +13,11 @@
 
 ## 安装与首次使用
 
-1. 在 Apple Silicon Mac 上按[源码构建](#从源码构建)步骤生成本机开发版。使用已有构建时，先确认来源可信，并核对与该版本一起提供的 SHA-256 校验值。
+1. 在 Apple Silicon Mac 上按[源码构建](#从源码构建)步骤生成本机安装包。使用已有构建时，先确认来源可信，并核对与该版本一起提供的 SHA-256 校验值。
 2. 如已运行旧版，先结束连接并正常退出。打开 DMG，将应用拖入「应用程序」文件夹。使用 ZIP 时先解压，再移动其中的应用。只保留一份正在使用的应用，避免把权限授予旧副本。
 3. 从「应用程序」打开邻翼远程。首次启动可以跳过引导，之后从「帮助 → 新手引导…」重新查看。每个主题都可手动勾选已核对的步骤，进度只记在本机。如果 macOS 拦截了来历不明的副本，请停止安装，改用自己构建的版本。
+
+目前需手动升级。GitHub 同步源码后，已安装的客户端不会自动下载或替换应用。
 
 **全新安装默认离线，被控关闭。** 应用不预置服务器地址、设备身份或访问密码。清空服务器配置后，按 ID 连接会停用。手动直连和本机预览仍可使用。
 
@@ -111,7 +113,7 @@
 
 使用 Apple Silicon Mac 和完整 Xcode。工程使用 Swift 6、Rust 和 Cargo（含 `rustfmt`、`clippy`）、Git、Make、Python 3（含 `pip` 和 `venv`）。本地开发使用过 Xcode 27.3 和 Rust 1.95。若 Xcode 位于默认目录，[Makefile](Makefile) 会在构建进程内选择它。
 
-在项目根目录运行以下命令，构建本机开发版并校验归档。
+在项目根目录运行以下命令，构建无角标的应用并校验归档。
 
 ```sh
 make check transport-test bridge-test package
@@ -119,10 +121,12 @@ make check transport-test bridge-test package
 
 首次构建需要联网获取固定版本的 RustDesk 源码、媒体库和 Cargo 依赖。构建脚本优先使用本机 CMake，缺少时用 Python 下载并校验固定版本。构建客户端无需部署服务器或开放端口。
 
-成功后，`dist/` 中会生成带构建号的 `Nearwing-B<构建号>-<版本>.app`、arm64 ZIP 和对应的 `.sha256` 文件。默认使用本机临时签名，打包不会安装应用、上传文件或完成公证。可在归档所在目录核对当前构建的校验值。
+构建产物在 `dist/release/`，包括 `Nearwing.app`、arm64 ZIP 和对应的 `.sha256` 文件。应用图标不显示构建号。默认使用本机临时签名，打包不会安装应用、上传文件或完成公证。可在归档所在目录核对当前构建的校验值。
+
+需要带构建号的图标时，显式使用 `make NEARWING_CHANNEL=development package`。开发包位于 `dist/`，供开发者辨认测试版本。两种通道的归档文件名相同，请按输出目录区分。
 
 ```sh
-shasum -a 256 -c Nearwing-0.18.0-build66-macOS-arm64.zip.sha256
+shasum -a 256 -c Nearwing-0.18.0-build67-macOS-arm64.zip.sha256
 ```
 
 | 命令 | 用途 |

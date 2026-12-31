@@ -5,8 +5,8 @@ import AppKit
 @MainActor
 final class RemoteTextPrompt: NSObject, NSTextFieldDelegate {
     let epoch: UInt64
-    let alert = NSAlert()
-    let field = CenteredTextField(frame: NSRect(x: 0, y: 30, width: 372, height: 34))
+    let alert = WorkspaceStyle.alert("textformat")
+    let field = CenteredTextField(frame: NSRect(x: 0, y: 30, width: 396, height: 34))
     let hint = NSTextField(labelWithString: "")
     private var completion: ((String?) -> Void)?
     var ready = true {
@@ -18,9 +18,9 @@ final class RemoteTextPrompt: NSObject, NSTextFieldDelegate {
         self.completion = completion
         super.init()
         alert.messageText = "输入到“\(peer)”"
-        alert.informativeText = "文字会输入到对方当前光标处。请先确认文稿和光标位置，发送后键鼠仍会暂停。"
-        let form = NSView(frame: NSRect(x: 0, y: 0, width: 372, height: 68))
-        field.placeholderString = "输入文字，先选好中文候选字"
+        alert.informativeText = "文字将输入到对方光标处。请先确认文稿和光标位置。发送后键鼠仍会暂停。"
+        let form = NSView(frame: NSRect(x: 0, y: 0, width: 396, height: 68))
+        field.placeholderString = "输入要发送的文字"
         field.setAccessibilityLabel("要输入到远端的文字")
         WorkspaceStyle.help(field, "输入要发给对方的文字。按回车发送一次，请避免输入密码等敏感内容。")
         field.cell?.sendsActionOnEndEditing = false
@@ -28,7 +28,7 @@ final class RemoteTextPrompt: NSObject, NSTextFieldDelegate {
         field.target = self
         field.action = #selector(submit)
         form.addSubview(field)
-        hint.frame = NSRect(x: 2, y: 2, width: 368, height: 20)
+        hint.frame = NSRect(x: 2, y: 2, width: 392, height: 20)
         hint.font = .systemFont(ofSize: 12)
         form.addSubview(hint)
         alert.accessoryView = form
@@ -49,17 +49,26 @@ final class RemoteTextPrompt: NSObject, NSTextFieldDelegate {
         alert.beginSheetModal(for: owner) { [weak self] _ in self?.cancel() }
     }
 
+    func controlTextDidBeginEditing(_ obj: Notification) { updateHint() }
     func controlTextDidChange(_ obj: Notification) { updateHint() }
 
     private func updateHint() {
-        alert.buttons[0].isEnabled = ready
+        let editor = field.currentEditor() as? NSTextView
+        let composing = editor?.hasMarkedText() == true
+        let draft = editor?.string ?? field.stringValue
+        let count = draft.utf8.count
+        let valid = (1...4096).contains(count) && !draft.contains("\0")
+        alert.buttons[0].isEnabled = completion != nil && ready && valid && !composing
         hint.textColor = .secondaryLabelColor
-        if ready {
-            let count = (field.currentEditor()?.string ?? field.stringValue).utf8.count
-            hint.stringValue = "按回车发送　·　\(count) / 4096 字节"
-            if count > 4096 { hint.textColor = WorkspaceStyle.caution }
-        } else {
+        if !ready {
             hint.stringValue = "正在等待画面恢复，文字尚未发送。恢复后请再点发送。"
+        } else if composing || draft.isEmpty {
+            hint.stringValue = "使用输入法时，先选好候选字，再按回车发送。"
+        } else if count > 4096 || draft.contains("\0") {
+            hint.textColor = WorkspaceStyle.caution
+            hint.stringValue = count > 4096 ? "文字超过 4096 字节，请分段发送。" : "请输入有效文字。"
+        } else {
+            hint.stringValue = "按回车发送　·　\(count) / 4096 字节"
         }
     }
 
@@ -85,6 +94,7 @@ final class RemoteTextPrompt: NSObject, NSTextFieldDelegate {
         guard let completion else { return }
         self.completion = nil
         field.stringValue = ""
+        alert.buttons[0].isEnabled = false
         if let owner = alert.window.sheetParent {
             owner.endSheet(alert.window, returnCode: value == nil ? .cancel : .OK)
         }

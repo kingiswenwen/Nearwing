@@ -5,9 +5,11 @@ import AppKit
     static let width: CGFloat = 508
     static let inset: CGFloat = 24
     static let column: CGFloat = 76
+    static let bodyWidth = width - 2 * inset
+    static let dividerY: CGFloat = 76
     static var textWidth: CGFloat { width - column - inset }
 
-    static func actionFrame(x: CGFloat, width: CGFloat, centerY: CGFloat = 34) -> NSRect {
+    static func actionFrame(x: CGFloat, width: CGFloat, centerY: CGFloat = 40) -> NSRect {
         let height = WorkspaceStyle.actionHeight
         return NSRect(x: x, y: centerY - height / 2, width: width, height: height)
     }
@@ -28,11 +30,7 @@ import AppKit
         panel.canHide = false
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let material = NSVisualEffectView()
-        material.material = .popover
-        material.blendingMode = .behindWindow
-        material.state = .active
-        panel.contentView = material
+        panel.backgroundColor = WorkspaceStyle.canvas
         return panel
     }
 
@@ -62,14 +60,15 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
     private var exchangeDefault = ""
     private var gestureToken: UInt64?
     private var gestureScreen = 0
-    private let statusIcon = NSImageView()
+    private let requestIcon = DialogIcon(symbol: "person.badge.clock")
+    private let sharingIcon = DialogIcon(symbol: "display", color: WorkspaceStyle.danger)
     private let refuse = WorkspaceButton("拒绝", symbol: "xmark.circle", kind: .danger)
     private let view = WorkspaceButton("仅查看", kind: .primary)
     private let control = WorkspaceButton("允许控制", kind: .secondary)
     private let send = WorkspaceButton("发送文本…", kind: .secondary)
     private let receive = WorkspaceButton("取回文本…", kind: .secondary)
     private let stopText = WorkspaceButton("停止剪贴板同步", kind: .secondary)
-    private let shareAudio = NSButton(checkboxWithTitle: "本次共享系统声音（不含麦克风）", target: nil, action: nil)
+    private let shareAudio = WorkspaceCheckbox(checkboxWithTitle: "本次共享系统声音（不含麦克风）", target: nil, action: nil)
     private let silence = WorkspaceButton("停止声音", kind: .secondary)
     private var pendingToken: UInt64?
     private var remainingSeconds = 30
@@ -91,7 +90,8 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
         panel.center()
         guard let root = panel.contentView else { return }
         divider.boxType = .separator
-        statusIcon.imageScaling = .scaleProportionallyUpOrDown
+        titleLabel.font = .systemFont(ofSize: 19, weight: .semibold)
+        details.font = .systemFont(ofSize: 13)
         titleLabel.lineBreakMode = .byCharWrapping
         details.lineBreakMode = .byCharWrapping
         details.textColor = .secondaryLabelColor
@@ -139,7 +139,7 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
         send.isHidden = true
         receive.isHidden = true
         for item: NSView in [
-            titleLabel, details, inputStatus, exchangeHint, statusIcon, divider, refuse, view, control,
+            titleLabel, details, inputStatus, exchangeHint, requestIcon, sharingIcon, divider, refuse, view, control,
             send, receive, stopText, silence, syncState, audioState, shareAudio
         ] {
             root.addSubview(item)
@@ -152,11 +152,9 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
         audio: Bool = false, audioStopped: Bool = false
     ) {
         guard let window else { return }
-        let route = peerRoute ?? (request.direct ? "P2P 直连" : "中转")
-        statusIcon.image = NSImage(
-            systemSymbolName: pending ? "person.badge.clock" : "display",
-            accessibilityDescription: testingPeer ? "仅发送测试图" : (pending ? "请求访问" : "正在共享"))
-        statusIcon.contentTintColor = pending ? WorkspaceStyle.accent : WorkspaceStyle.danger
+        let route = peerRoute ?? (request.direct ? "直连" : "中转")
+        requestIcon.isHidden = !pending
+        sharingIcon.isHidden = pending
         refuse.rename(pending ? "拒绝" : "立即断开")
         control.isHidden = !pending || !allowed || !request.input
         control.isEnabled = !control.isHidden
@@ -197,8 +195,6 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
         gestureToken = showGesture ? request.token : nil
         gestureScreen = index
         divider.isHidden = !pending && !showMedia
-        titleLabel.font = .systemFont(ofSize: pending ? 19 : 16, weight: .semibold)
-        details.font = .systemFont(ofSize: pending ? 13 : 12)
         if pending {
             WorkspaceStyle.help(refuse, "拒绝这一次访问，不会共享画面。认不出来的请求建议拒绝。")
             WorkspaceStyle.help(view, testingPeer
@@ -211,29 +207,33 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
             let scope = testingPeer ? "只发测试图" : (count > 1 ? "可切换 \(count) 块屏幕" : "共享一块屏幕")
             pendingScope = "\(route) · \(scope) · 名称由对方填写"
             if !control.isHidden {
-                pendingScope += "\n「允许控制」会让对方操作键盘和鼠标。只演示时选「仅查看」。"
+                pendingScope += "\n选「允许控制」后，对方可操作键盘和鼠标。演示时选「仅查看」。"
                 if request.autoClipboard {
-                    pendingScope += "\n控制时会自动双向同步新复制的纯文本，请勿复制密码。"
+                    pendingScope += "\n控制时会自动双向同步新复制的纯文本。请勿复制密码。"
                 } else if request.clipboard {
-                    pendingScope += "\n控制时双方可以手动收发剪贴板里的纯文本。"
+                    pendingScope += "\n控制时双方可手动收发剪贴板文本。"
                 }
             }
             updateCountdown(token: request.token, seconds: remainingSeconds)
-            let textWidth = SharingPanel.textWidth
-            let column = SharingPanel.column
+            let left = SharingPanel.inset
+            let right = SharingPanel.width - left
+            let width = SharingPanel.bodyWidth
             let titleHeight = SharingPanel.height(titleLabel)
-            let bodyHeight = SharingPanel.height(details)
-            let y: CGFloat = soundRequested ? 120 : 84
-            let top = y + bodyHeight + 8 + titleHeight
-            window.setContentSize(.init(width: SharingPanel.width, height: top + SharingPanel.inset))
-            statusIcon.frame = .init(x: 24, y: top - 38, width: 36, height: 36)
-            titleLabel.frame = .init(x: column, y: top - titleHeight, width: textWidth, height: titleHeight)
-            details.frame = .init(x: column, y: y, width: textWidth, height: bodyHeight)
-            shareAudio.frame = .init(x: column, y: 84, width: textWidth, height: 24)
-            divider.frame = .init(x: 24, y: 68, width: SharingPanel.width - 48, height: 1)
-            refuse.frame = SharingPanel.actionFrame(x: 18, width: 94)
-            view.frame = SharingPanel.actionFrame(x: control.isHidden ? 378 : 258, width: 112)
-            control.frame = SharingPanel.actionFrame(x: 378, width: 112)
+            let bodyHeight = SharingPanel.height(details, width: width)
+            let y = SharingPanel.dividerY + 18 + (soundRequested ? 36 : 0)
+            let headerY = y + bodyHeight + 14
+            let headerHeight = max(40, titleHeight)
+            let top = headerY + headerHeight
+            window.setContentSize(.init(width: SharingPanel.width, height: top + left))
+            requestIcon.setFrameOrigin(.init(x: left, y: top - 40))
+            titleLabel.frame = .init(x: SharingPanel.column, y: headerY + floor((headerHeight - titleHeight) / 2),
+                                     width: SharingPanel.textWidth, height: titleHeight)
+            details.frame = .init(x: left, y: y, width: width, height: bodyHeight)
+            shareAudio.frame = .init(x: left, y: SharingPanel.dividerY + 17, width: width, height: 24)
+            divider.frame = .init(x: left, y: SharingPanel.dividerY, width: width, height: 1)
+            refuse.frame = SharingPanel.actionFrame(x: left, width: 94)
+            control.frame = SharingPanel.actionFrame(x: right - 234, width: 112)
+            view.frame = SharingPanel.actionFrame(x: right - 112, width: 112)
         } else {
             WorkspaceStyle.help(refuse, "立即结束这次共享。需要阻止后续访问时，请从菜单栏选择「停止被控」。")
             titleLabel.stringValue = allowed ? "\(Identity.chinese) · 正在被控制" : "\(Identity.chinese) · 正在共享屏幕"
@@ -246,35 +246,37 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
             }
             // Keep the complete audio warning beside the disconnect action on any screen.
             let titleWidth = max(274, ceil(titleLabel.intrinsicContentSize.width) + 10)
-            let width = titleWidth + 198
+            let left = SharingPanel.inset
+            let column = SharingPanel.column
+            let width = column + titleWidth + 16 + 112 + left
             let auth = request.automatic ? "无人值守" : "本机批准"
             details.stringValue = "\(request.peer) · \(auth) · \(route)"
             let detailHeight = SharingPanel.height(details, width: titleWidth)
             let gestureHeight: CGFloat = showGesture ? 22 : 0
             // Retain both stop slots when either party revokes just one media permission.
-            let actionsHeight: CGFloat = hasText ? 88 : (showMedia ? 60 : 0)
-            let textY = actionsHeight + gestureHeight + 14
-            let height = textY + detailHeight + 44
+            let actionsHeight: CGFloat = hasText ? 110 : (showMedia ? SharingPanel.dividerY : 0)
+            let textY = actionsHeight + gestureHeight + (showMedia ? 16 : left)
+            let height = textY + detailHeight + 32 + left
             let visibleFrame = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame
             window.setContentSize(.init(width: width, height: height))
             if let frame = visibleFrame { keepVisible(in: frame) }
-            statusIcon.frame = .init(x: 18, y: height - 56, width: 32, height: 32)
-            titleLabel.frame = .init(x: 64, y: textY + detailHeight + 3, width: titleWidth, height: 25)
-            details.frame = .init(x: 64, y: textY, width: titleWidth, height: detailHeight)
-            inputStatus.frame = .init(x: 64, y: 14 + actionsHeight, width: titleWidth, height: 20)
-            let actionX = width - 126
-            refuse.frame = SharingPanel.actionFrame(x: actionX, width: 112, centerY: height - 40)
+            sharingIcon.setFrameOrigin(.init(x: left, y: height - left - 40))
+            titleLabel.frame = .init(x: column, y: textY + detailHeight + 4, width: titleWidth, height: 28)
+            details.frame = .init(x: column, y: textY, width: titleWidth, height: detailHeight)
+            inputStatus.frame = .init(x: column, y: 16 + actionsHeight, width: titleWidth, height: 20)
+            let actionX = width - left - 112
+            refuse.frame = SharingPanel.actionFrame(x: actionX, width: 112, centerY: height - left - 20)
             if showMedia {
-                divider.frame = .init(x: 20, y: actionsHeight, width: width - 40, height: 1)
-                exchangeHint.frame = .init(x: 20, y: 57, width: width - 40, height: 20)
-                silence.frame = SharingPanel.actionFrame(x: actionX, width: 112, centerY: 29)
-                let leftWidth = actionX - 28
-                let half = floor((leftWidth - 8) / 2)
-                send.frame = SharingPanel.actionFrame(x: 14, width: half, centerY: 29)
-                receive.frame = SharingPanel.actionFrame(x: 22 + half, width: half, centerY: 29)
-                stopText.frame = SharingPanel.actionFrame(x: 14, width: leftWidth, centerY: 29)
-                syncState.frame = .init(x: 14, y: 19, width: leftWidth, height: 20)
-                audioState.frame = .init(x: actionX, y: 19, width: 112, height: 20)
+                divider.frame = .init(x: left, y: actionsHeight, width: width - 2 * left, height: 1)
+                exchangeHint.frame = .init(x: left, y: 75, width: width - 2 * left, height: 20)
+                silence.frame = SharingPanel.actionFrame(x: actionX, width: 112)
+                let leftWidth = actionX - left - 10
+                let half = floor((leftWidth - 10) / 2)
+                send.frame = SharingPanel.actionFrame(x: left, width: half)
+                receive.frame = SharingPanel.actionFrame(x: left + half + 10, width: half)
+                stopText.frame = SharingPanel.actionFrame(x: left, width: leftWidth)
+                syncState.frame = .init(x: left, y: 30, width: leftWidth, height: 20)
+                audioState.frame = .init(x: actionX, y: 30, width: 112, height: 20)
             }
         }
         details.toolTip = details.stringValue
@@ -336,7 +338,7 @@ final class HostSessionPanel: NSWindowController, NSWindowDelegate {
     func updateCountdown(token: UInt64, seconds: Int) {
         guard pendingToken == token, (1...remainingSeconds).contains(seconds) else { return }
         remainingSeconds = seconds
-        details.stringValue = "\(pendingScope)\n不认识对方请拒绝。剩余 \(seconds) 秒，未确认将过期。"
+        details.stringValue = "\(pendingScope)\n不认识对方请拒绝。剩余 \(seconds) 秒，超时后请求失效。"
         details.toolTip = details.stringValue
     }
 

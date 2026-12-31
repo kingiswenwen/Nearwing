@@ -38,11 +38,16 @@ enum ManualTextPrompt {
     }
 
     @MainActor static func confirm(sending: Bool, count: Int, peer: String) throws -> Bool {
-        let alert = NSAlert()
-        alert.messageText = sending ? "发送剪贴板文本给“\(peer)”？" : "取回“\(peer)”发来的文本？"
+        let alert = confirmation(sending: sending, count: count, peer: peer)
+        return try decision(alert.runModal(), sending: sending)
+    }
+
+    @MainActor static func confirmation(sending: Bool, count: Int, peer: String) -> WorkspaceAlert {
+        let alert = WorkspaceStyle.alert(sending ? "doc.on.clipboard" : "clipboard")
+        alert.messageText = sending ? "发送剪贴板文本？" : "取回剪贴板文本？"
         alert.informativeText = sending
-            ? "将发送 \(count) 个字符，请确认不含敏感信息。对方收到后需在 60 秒内点「取回新文本」。"
-            : "将用收到的 \(count) 个字符替换本机剪贴板。取消后可在有效期内重试，拒绝会丢弃这条文本。"
+            ? "将向“\(peer)”发送 \(count) 个字符。\n请确认没有密码等敏感信息。对方收到后需在 60 秒内取回。"
+            : "来自“\(peer)”的 \(count) 个字符将替换本机剪贴板。\n取消后可在有效期内重试。拒绝会丢弃这条文本。"
         let accept = alert.addButton(withTitle: sending ? "发送" : "复制到本机")
         WorkspaceStyle.help(accept, sending
             ? "发送本机刚复制的纯文本，请先确认没有密码等敏感信息。"
@@ -55,7 +60,7 @@ enum ManualTextPrompt {
             reject.hasDestructiveAction = true
             WorkspaceStyle.help(reject, "丢弃对方发来的这条文字，保留本机剪贴板。")
         }
-        return try decision(alert.runModal(), sending: sending)
+        return alert
     }
 }
 

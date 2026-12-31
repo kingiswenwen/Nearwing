@@ -494,7 +494,7 @@ struct WorkspaceTests {
         #expect(alert.detail.stringValue.contains(Device.prettyID(desk.id)))
         #expect(cancel.title == "取消" && cancel.keyEquivalent == "\r")
         #expect(cancel.cell === alert.defaultButtonCell)
-        #expect(cancel.bezelColor == WorkspaceStyle.accent && confirm.bezelColor == WorkspaceStyle.danger)
+        #expect(cancel.bezelColor == nil && confirm.bezelColor == WorkspaceStyle.danger)
         #expect(alert.accessibilityCancelButton() as? NSButton === cancel)
         #expect(cancel.acceptsFirstMouse(for: nil))
         #expect(confirm.hasDestructiveAction && confirm.keyEquivalent.isEmpty && !confirm.acceptsFirstMouse(for: nil))
@@ -1246,7 +1246,7 @@ extension WorkspaceTests {
 
     @Test func passwordAndCodeUseNativeSecureFieldsAtTheirFittingHeight() throws {
         _ = NSApplication.shared
-        let alert = NSAlert()
+        let alert = WorkspaceAlert()
         for second in [false, true] {
             let field = AuthenticationPrompt.credentialField(second: second)
             alert.accessoryView = field

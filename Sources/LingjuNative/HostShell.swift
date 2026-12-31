@@ -156,7 +156,7 @@ final class HostShell: NSObject {
             peerWindow = panel
             panel.showWindow(nil)
             NSApp.activate()
-        } catch { home?.presentError(error) }
+        } catch { home?.showWorkspaceError(error) }
     }
 
     func showPermissionGuide() {
@@ -198,7 +198,7 @@ final class HostShell: NSObject {
             NSApp.activate()
             panel.showWindow(nil)
             panel.window?.makeKeyAndOrderFront(nil)
-        } catch { home?.presentError(error) }
+        } catch { home?.showWorkspaceError(error) }
     }
 
     @objc func showHome() {

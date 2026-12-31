@@ -822,7 +822,7 @@ extension HostWindowTests {
     @Test func viewAndControlHaveDifferentShortcutsAndControlRequiresPriorConsent() {
         _ = NSApplication.shared
         for allowed in [false, true] {
-            let alert = NSAlert()
+            let alert = WorkspaceAlert()
             HomeWindowController.addDesktopActions(to: alert, allowControl: allowed)
             #expect(alert.buttons.first?.keyEquivalent == "\r")
             #expect(alert.buttons.first?.keyEquivalentModifierMask.isEmpty == true)

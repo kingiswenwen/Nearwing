@@ -1,5 +1,58 @@
 import AppKit
 
+/// Bookmarks have custom responder rules and share a single header and action layout.
+@MainActor final class BookmarkForm: NSView {
+    override var isFlipped: Bool { true }
+    private let inset: CGFloat = 24
+    private let width: CGFloat = 396
+    private var y: CGFloat = 24
+
+    init(_ title: NSTextField, symbol: String, color: NSColor = WorkspaceStyle.actionText) {
+        super.init(frame: .zero)
+        let icon = DialogIcon(symbol: symbol, color: color)
+        icon.setFrameOrigin(NSPoint(x: inset, y: y))
+        title.font = .systemFont(ofSize: 19, weight: .semibold)
+        title.preferredMaxLayoutWidth = width - 52
+        let limit = NSRect(x: 0, y: 0, width: width - 52, height: 10_000)
+        let height = ceil(title.cell?.cellSize(forBounds: limit).height ?? title.fittingSize.height) + 2
+        title.frame = NSRect(x: inset + 52, y: y + max(0, floor((40 - height) / 2)), width: width - 52, height: height)
+        addSubview(icon)
+        addSubview(title)
+        y += max(40, height)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { nil }
+
+    func append(_ view: NSView, height: CGFloat, spacing: CGFloat) {
+        y += spacing
+        view.frame = NSRect(x: inset, y: y, width: width, height: height)
+        addSubview(view)
+        y += height
+    }
+
+    func install(in panel: NSPanel, cancel: NSButton, action: NSButton, leading: NSButton? = nil) {
+        let separator = NSBox()
+        separator.boxType = .separator
+        append(separator, height: 1, spacing: 20)
+        y += 14
+        var right = width + inset
+        for button in [action, cancel] {
+            let size = max(86, ceil(button.intrinsicContentSize.width) + 16)
+            button.frame = NSRect(x: right - size, y: y, width: size, height: 36)
+            right -= size + 10
+        }
+        if let leading {
+            leading.frame = NSRect(x: inset, y: y, width: ceil(leading.intrinsicContentSize.width) + 12, height: 36)
+            addSubview(leading)
+        }
+        addSubview(cancel)
+        addSubview(action)
+        panel.setContentSize(NSSize(width: width + inset * 2, height: y + 36 + 20))
+        panel.contentView = self
+        panel.recalculateKeyViewLoop()
+    }
+}
+
 /// Keep one draft across validation errors and a cancelled removal confirmation.
 /// This panel returns an intent only. The controller rechecks the saved profile and device.
 @MainActor final class BookmarkEditorPanel: NSPanel, NSTextFieldDelegate {
@@ -7,7 +60,7 @@ import AppKit
     let deviceID = CenteredTextField(frame: .zero)
     let saveButton = WorkspaceButton("保存", kind: .primary)
     let cancelButton = BookmarkButton(title: "取消", target: nil, action: nil)
-    let removeButton = WorkspaceButton("移除收藏…", kind: .danger)
+    let removeButton = WorkspaceButton("移除收藏…", symbol: "star.slash", kind: .link)
     let hint = WorkspaceStyle.text("", 12)
 
     init(device: Device?, canRemove: Bool, initialID: String = "", locksID: Bool = false) {
@@ -19,16 +72,10 @@ import AppKit
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
 
-        let heading = WorkspaceStyle.text(title, 19, .semibold)
-        let description = WorkspaceStyle.text("名称和 ID 只保存在这台 Mac 上。收藏不会授予访问权限。", 13, .regular, .secondaryLabelColor)
-        let form = NSStackView(views: [heading, description])
-        form.orientation = .vertical
-        form.alignment = .leading
-        form.spacing = 6
-        form.setCustomSpacing(18, after: description)
-        form.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 20, right: 24)
-
-        let width: CGFloat = 368
+        let form = BookmarkForm(NSTextField(wrappingLabelWithString: title),
+                                symbol: device == nil ? "plus" : "pencil")
+        let description = WorkspaceStyle.text("收藏只保存在这台 Mac 上，不会授予访问权限。", 13, .regular, .secondaryLabelColor)
+        form.append(description, height: 18, spacing: 14)
         alias.stringValue = device?.alias ?? ""
         alias.placeholderString = "例如，书房的 Mac"
         deviceID.stringValue = device?.id ?? initialID
@@ -36,21 +83,16 @@ import AppKit
         deviceID.isEditable = !locksID
         WorkspaceStyle.help(alias, "取一个自己认得的名字，最多 60 个字。")
         WorkspaceStyle.help(deviceID, locksID ? "当前会话的设备 ID。" : "填写对方分享的设备 ID。请不要在这里输入密码。")
-        for (field, label) in [(alias, "设备名称"), (deviceID, "设备 ID")] {
+        for (field, label) in [(alias, "设备名称"), (deviceID, locksID ? "设备 ID（只读）" : "设备 ID")] {
             field.delegate = self
             field.cell?.sendsActionOnEndEditing = false
             field.target = self
             field.action = #selector(save)
             field.setAccessibilityLabel(label)
-            field.widthAnchor.constraint(equalToConstant: width).isActive = true
-            field.heightAnchor.constraint(equalToConstant: 34).isActive = true
-            form.addArrangedSubview(WorkspaceStyle.text(label, 13, .medium))
-            form.addArrangedSubview(field)
+            form.append(WorkspaceStyle.text(label, 13, .medium), height: 18, spacing: field === alias ? 18 : 14)
+            form.append(field, height: 34, spacing: 6)
         }
-        form.setCustomSpacing(12, after: alias)
-        hint.widthAnchor.constraint(equalToConstant: width).isActive = true
-        form.addArrangedSubview(hint)
-
+        form.append(hint, height: 17, spacing: 7)
         cancelButton.controlSize = .large
         WorkspaceStyle.apply(.secondary, to: cancelButton)
         WorkspaceStyle.help(cancelButton, "放弃本次编辑。按 Esc 也可以取消。")
@@ -61,28 +103,22 @@ import AppKit
         saveButton.target = self
         saveButton.action = #selector(save)
         removeButton.controlSize = .large
+        removeButton.hasDestructiveAction = true
         removeButton.target = self
         removeButton.action = #selector(requestRemoval)
         removeButton.isHidden = device == nil
         removeButton.isEnabled = device != nil && canRemove
+        if removeButton.isEnabled {
+            removeButton.contentTintColor = WorkspaceStyle.danger
+        }
         let reason = "如需移除，请回到「我的设备」并选中这台 Mac。"
         WorkspaceStyle.help(removeButton, canRemove ? "确认后只移除这条收藏，保留设备信任。" : reason)
         if device != nil && !canRemove {
-            form.addArrangedSubview(WorkspaceStyle.text(reason, 12, .regular, .secondaryLabelColor))
+            form.append(WorkspaceStyle.text(reason, 12, .regular, .secondaryLabelColor), height: 17, spacing: 4)
         }
-        let actions = NSStackView(views: [removeButton, NSView(), cancelButton, saveButton])
-        actions.widthAnchor.constraint(equalToConstant: width).isActive = true
-        for button in [cancelButton, saveButton] {
-            button.widthAnchor.constraint(equalToConstant: 88).isActive = true
-        }
-        form.setCustomSpacing(16, after: form.arrangedSubviews.last ?? hint)
-        form.addArrangedSubview(actions)
         updateValidation()
-        setContentSize(NSSize(width: width + form.edgeInsets.left + form.edgeInsets.right,
-                              height: form.fittingSize.height))
-        contentView = form
+        form.install(in: self, cancel: cancelButton, action: saveButton, leading: removeButton)
         initialFirstResponder = alias
-        recalculateKeyViewLoop()
     }
 
     var draft: Device {

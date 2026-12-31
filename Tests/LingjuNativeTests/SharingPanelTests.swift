@@ -7,6 +7,10 @@ import Testing
     private func checkOverlay(_ root: NSView) {
         root.layoutSubtreeIfNeeded()
         let views = root.subviews.filter { !$0.isHidden }
+        #expect(root.window?.backgroundColor == WorkspaceStyle.canvas)
+        let icons = views.compactMap { $0 as? DialogIcon }
+        #expect(icons.count == 1 && icons.first?.frame.minX == SharingPanel.inset)
+        #expect(views.compactMap { $0 as? NSTextField }.contains { $0.font?.pointSize == 19 })
         for (index, item) in views.enumerated() {
             #expect(root.bounds.contains(item.frame))
             for next in views.dropFirst(index + 1) {
@@ -52,6 +56,8 @@ import Testing
             let actions = root.subviews.compactMap { $0 as? WorkspaceButton }
             #expect(actions.first { $0.title == "仅查看" }?.kind == .primary)
             #expect(actions.first { $0.title == "允许控制" }?.kind == .secondary)
+            let viewOnly = try #require(actions.first { $0.title == "仅查看" })
+            #expect(viewOnly.frame.maxX == root.bounds.maxX - SharingPanel.inset)
             let audio = try #require(root.subviews.compactMap { $0 as? NSButton }
                 .first { $0.accessibilityIdentifier() == "host-approve-audio" })
             #expect(audio.state == .off && audio.toolTip?.contains("不含麦克风") == true)
@@ -110,9 +116,28 @@ import Testing
         }
         #expect(panel.canChooseDestination && panel.window?.attachedSheet == nil)
         #expect(receive.kind == .primary && receive.accessibilityLabel() == "选择保存位置…")
+        let nameLabel = try #require(root.subviews.compactMap { $0 as? NSTextField }
+            .first { $0.stringValue.contains(name) })
+        #expect(nameLabel.frame.width == SharingPanel.bodyWidth && nameLabel.font?.pointSize == 13)
         panel.update(HostFileSession(token: 33, peer: "示例", direct: false))
         #expect(receive.kind == .secondary && receive.accessibilityLabel() == "允许发来一个文件")
         #expect(vault.reads == 0 && !host.enabled)
+    }
+
+    @Test func manualTextDialogKeepsRecipientVisibleAndDeclineSeparateFromCancel() {
+        _ = NSApplication.shared
+        let peer = String(repeating: "示例", count: 32)
+        for sending in [false, true] {
+            let alert = ManualTextPrompt.confirmation(sending: sending, count: 65_536, peer: peer)
+            defer { alert.window.close() }
+            alert.layout()
+            #expect(alert.informativeText.contains(peer) && alert.informativeText.contains("65536"))
+            #expect(alert.buttons.map(\.title) == (sending ? ["发送", "取消"] : ["复制到本机", "取消", "拒绝"]))
+            #expect(alert.buttons[1].keyEquivalent == "\u{1b}")
+            #expect(alert.buttons.filter(\.hasDestructiveAction).count == (sending ? 0 : 1))
+            #expect(alert.buttons.last?.cell !== alert.window.defaultButtonCell)
+            #expect(!alert.window.isVisible)
+        }
     }
 
     @Test func minimumTransferWindowExplainsEmptyStatesAndOnlyConfirmsAnExplicitReceipt() throws {

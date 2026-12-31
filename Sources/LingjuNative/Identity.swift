@@ -53,7 +53,12 @@ enum Identity {
         paragraph.alignment = .center
         paragraph.lineSpacing = 4
         copy.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: copy.length))
-        NSApplication.shared.orderFrontStandardAboutPanel(options: [.applicationName: name, .credits: copy])
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: name, .credits: copy]
+        if let appIcon { options[.applicationIcon] = appIcon }
+        if Bundle.main.object(forInfoDictionaryKey: "NearwingDevelopment") as? Bool != true {
+            options[.version] = ""
+        }
+        NSApplication.shared.orderFrontStandardAboutPanel(options: options)
     }
 }
 

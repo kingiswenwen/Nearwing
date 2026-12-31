@@ -28,7 +28,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
         guard urls.count == 1, let url = urls.first,
             url.pathExtension.lowercased() == ServerExchange.fileExtension
         else {
-            home.presentError(SettingsIssue.format)
+            home.showWorkspaceError(SettingsIssue.format)
             return
         }
         sharing?.showHome()
@@ -164,7 +164,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
                 showGuide()
             }
         } catch {
-            let alert = NSAlert()
+            let alert = WorkspaceStyle.alert("exclamationmark.triangle", warning: true)
             alert.messageText = "无法载入配置"
             alert.informativeText = error.localizedDescription + "\n未修改原有文件。"
             WorkspaceStyle.help(alert.addButton(withTitle: "退出"), "不更改原文件，关闭应用。")
@@ -195,7 +195,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     @objc private func showSource() {
         let address = "https://github.com/kingiswenwen/Nearwing"
-        let alert = NSAlert()
+        let alert = WorkspaceStyle.alert("chevron.left.forwardslash.chevron.right")
         alert.messageText = "源代码与许可"
         alert.informativeText = "邻翼远程采用 GNU AGPL 第 3 版。可在项目仓库查看源码、构建方法和第三方许可。请仅用于自己或已获授权的设备。\n\n" + address
         WorkspaceStyle.help(alert.addButton(withTitle: "关闭"), "回到应用，不打开网页。")
@@ -223,13 +223,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     @objc private func permissionGuide() { sharing?.showPermissionGuide() }
 
     @objc private func upgradeHelp() {
-        let alert = NSAlert()
+        let alert = WorkspaceStyle.alert("arrow.right.arrow.left")
         alert.messageText = "迁移到邻翼远程"
-        alert.informativeText = """
-        先停用旧版的登录项并退出旧版。新版沿用本机设置和收藏。在「被控设置」点「读取身份」，核对原设备 ID。如需读取原钥匙串，请核实应用后在本机批准。读取失败时请勿重置身份。
-
-        新版需重新核对录屏和键鼠权限。如需登录后自启，在系统设置中移除旧版登录项，再从新版「被控设置」添加登录项。恢复待机需另外确认，首次登录前无法接管。
-        """
+        alert.informativeText = "先关闭旧版的登录项并退出旧版。新版会保留这台 Mac 上的设置和收藏。"
+        alert.accessoryView = DialogSections([
+            ("person.crop.circle", "核对设备身份", "在「被控设置」中读取身份，核对原设备 ID。确认应用后再批准读取钥匙串。读取失败时请勿重置身份。"),
+            ("lock.shield", "复查系统权限", "如需共享桌面或允许键鼠控制，请核对新版的屏幕录制和键鼠权限。"),
+            ("clock", "按需恢复待机", "移除旧版登录项后，在新版「被控设置」里添加。恢复待机需另行确认，首次登录前无法接管。")
+        ])
         WorkspaceStyle.help(alert.addButton(withTitle: "关闭"), "关闭说明，不修改设置。")
         WorkspaceStyle.help(alert.addButton(withTitle: "检查登录项…"), "打开系统登录项设置，检查是否仍有旧版。")
         WorkspaceStyle.help(alert.addButton(withTitle: "被控设置…"), "在本机查看共享方式与权限，不会自动开启共享。")

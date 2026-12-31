@@ -116,7 +116,7 @@ struct StartupRepair {
     }
 
     @MainActor func askToRepair() throws -> Bool {
-        let alert = NSAlert()
+        let alert = WorkspaceStyle.alert("externaldrive.badge.exclamationmark", warning: true)
         let bookmark = kind == .bookmarks
         alert.messageText = bookmark ? "当前设备收藏无法读取" : "本机设置无法读取"
         alert.informativeText = (bookmark ? "可保留原件并重建当前收藏，其他服务器的收藏和连接设置保持不变。" : "可保留原件并使用离线默认设置。") + "修复后不会自动启动被控。"
@@ -135,9 +135,9 @@ struct StartupRepair {
             _ = try repair(restore: false)
             return true
         }
-        if answer == .alertSecondButtonReturn { return false }
+        if answer == .alertSecondButtonReturn || answer == .cancel || answer == .abort { return false }
         if answer == .alertThirdButtonReturn, let previous {
-            let confirm = NSAlert()
+            let confirm = WorkspaceStyle.alert("clock.arrow.circlepath")
             confirm.messageText = "恢复上一版设置？"
             confirm.informativeText =
                 SettingsDiff.describe(from: try .defaults(), to: previous) + "\n\n原文件会保留。访问权限全部关闭，恢复后不会自动连接。"

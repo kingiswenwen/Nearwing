@@ -167,7 +167,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
     var openHealth: (() -> Void)?
     var openPermissionGuide: (() -> Void)?
     private var enabling: Task<Void, Never>?
-    private var startAlert: NSAlert?
+    private var startAlert: WorkspaceAlert?
     var showSettings: (() -> Void)?
     var onClose: (() -> Void)?
     var canStart: Bool { action.isEnabled && !host.enabled && !host.busy && !awaitingIdentity && recordError == nil }
@@ -611,7 +611,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         } else if tag == -1 {
             let snapshot = displays
             let previous = selection
-            let alert = NSAlert()
+            let alert = WorkspaceStyle.alert("display.2")
             alert.messageText = "选择允许切换的屏幕"
             alert.informativeText = "一次只共享一块屏幕。对方可以在勾选的屏幕之间切换，之后接入的屏幕不会加入。"
             let list = NSView(frame: NSRect(x: 0, y: 0, width: 352, height: CGFloat(snapshot.count * 34)))
@@ -962,16 +962,19 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func confirm(_ title: String, _ note: String, _ button: String) -> Bool {
-        let alert = NSAlert()
+        let destructive = ["重置身份", "撤销信任", "清除旧记录"].contains(button)
+        let alert = WorkspaceStyle.alert("lock.shield", warning: destructive)
         alert.messageText = title
         alert.informativeText = note
-        WorkspaceStyle.help(alert.addButton(withTitle: button), note)
+        let confirm = alert.addButton(withTitle: button)
+        confirm.hasDestructiveAction = destructive
+        WorkspaceStyle.help(confirm, note)
         WorkspaceStyle.help(alert.addButton(withTitle: "取消"), "保持原设置，关闭提示。")
         return alert.runModal() == .alertFirstButtonReturn
     }
 
-    static func startConfirmation(desktop: Bool, note: String) -> NSAlert {
-        let alert = NSAlert()
+    static func startConfirmation(desktop: Bool, note: String) -> WorkspaceAlert {
+        let alert = WorkspaceStyle.alert(desktop ? "display" : "folder")
         alert.messageText = desktop ? "在此 Mac 上开启远程访问？" : "开启单文件收发？"
         alert.informativeText = note
         WorkspaceStyle.help(alert.addButton(withTitle: "确认开启"), "按上方列出的范围开始接听。请先确认只开放必要的内容。")
@@ -985,7 +988,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
     // settings window and draw after AppKit has created the sheet's backing
     // store, without entering a nested runModal loop or waiting for a key.
     static func showStartConfirmation(
-        _ alert: NSAlert, on owner: NSWindow, completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
+        _ alert: WorkspaceAlert, on owner: NSWindow, completion: @escaping @MainActor (NSApplication.ModalResponse) -> Void
     ) {
         alert.beginSheetModal(for: owner, completionHandler: completion)
         let panel = alert.window
@@ -1010,18 +1013,18 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         else { return }
         Task { @MainActor [weak self] in
             guard let self, self.host.session == nil else { return }
-            do { try await self.login.change(enable) } catch { self.presentError(error) }
+            do { try await self.login.change(enable) } catch { self.showWorkspaceError(error) }
             self.refresh()
         }
     }
 
     @objc private func preparePassword() {
-        do { _ = try editPassword() } catch { presentError(error) }
+        do { _ = try editPassword() } catch { showWorkspaceError(error) }
     }
     private func editPassword() throws -> Bool {
         guard !host.enabled, !awaitingIdentity, settings.server != nil, recordError == nil else { return false }
         var candidate = try record ?? HostRecord.create(for: settings)
-        let prompt = NSAlert()
+        let prompt = WorkspaceStyle.alert("key")
         prompt.messageText = "设置远程访问密码"
         prompt.informativeText = "请使用 16–128 位独立密码。开始被控并通过本机验证后，仅把校验信息保存在钥匙串。"
         let first = NSSecureTextField()
@@ -1035,7 +1038,12 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         let stack = NSStackView(views: [first, second])
         stack.orientation = .vertical
         stack.alignment = .leading
-        for field in [first, second] { field.widthAnchor.constraint(equalToConstant: 336).isActive = true }
+        stack.spacing = 10
+        for field in [first, second] {
+            field.bezelStyle = .roundedBezel
+            field.controlSize = .large
+            field.widthAnchor.constraint(equalToConstant: 396).isActive = true
+        }
         stack.frame = NSRect(origin: .zero, size: stack.fittingSize)
         prompt.accessoryView = stack
         prompt.window.initialFirstResponder = first
@@ -1043,6 +1051,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         WorkspaceStyle.help(prompt.addButton(withTitle: "使用密码"), "将这个密码作为草稿，确认开始被控并通过本机验证后才会保存校验信息。")
         WorkspaceStyle.help(prompt.addButton(withTitle: "取消"), "不更改密码。")
         WorkspaceStyle.help(prompt.addButton(withTitle: "随机生成…"), "生成一个独立密码供你保存，推荐使用。")
+        prompt.requireInput([first, second])
         defer {
             first.stringValue = ""
             second.stringValue = ""
@@ -1051,7 +1060,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             let answer = prompt.runModal()
             if answer == .alertThirdButtonReturn {
                 let generated = HostPassword.generate()
-                let alert = NSAlert()
+                let alert = WorkspaceStyle.alert("lock")
                 alert.messageText = "请先安全保存这个密码"
                 alert.informativeText = "仅在这里显示一次。可以选择下方文字复制，不会自动写入剪贴板。"
                 let value = NSTextField(labelWithString: generated)
@@ -1088,7 +1097,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             // latest identity, including any newly changed trust.
             do { try loadRecord() } catch { recordError = error }
         }
-        presentError(error)
+        showWorkspaceError(error)
     }
 
     @objc private func changeTrust() {
@@ -1098,18 +1107,19 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             guard confirm("撤销此设备的信任？", "公钥指纹 " + ViewerPair.fingerprint(key) + "。对方将不能再使用这把密钥登录。原访问密码仍有效。", "撤销信任") else { return }
             next = nil
         } else {
-            let dialog = NSAlert()
+            let dialog = WorkspaceStyle.alert("link")
             dialog.messageText = record.needsPairingRepair ? "重新配对这台 Mac" : "信任一台控制端"
             dialog.informativeText = "在控制端的收藏设备菜单中选择「配对这台 Mac」，将对应本机 ID 的配对公钥粘贴到这里。只接受自己核对过的设备。"
-            let field = NSTextField()
-            field.placeholderString = "NWPAIR1.…"
-            field.frame.size = NSSize(width: 340, height: field.intrinsicContentSize.height)
+            let field = CenteredTextField(frame: .zero)
+            field.placeholderString = "粘贴控制端的配对公钥"
+            field.frame.size = NSSize(width: 396, height: 34)
             field.setAccessibilityLabel("控制端配对公钥")
             WorkspaceStyle.help(field, "粘贴对方设备显示的配对公钥，下一步核对指纹。仅在需要免密码连接时设置。")
             dialog.accessoryView = field
             dialog.window.initialFirstResponder = field
             WorkspaceStyle.help(dialog.addButton(withTitle: "核对指纹"), "检查配对公钥。两台 Mac 上的指纹完全相同后才能信任。")
             WorkspaceStyle.help(dialog.addButton(withTitle: "取消"), "不添加新的可信设备。")
+            dialog.requireInput([field])
             if record.needsPairingRepair {
                 dialog.informativeText += " 请使用 B52 或更新版本重新显示公钥，无需忘记本机配对。"
                 WorkspaceStyle.help(dialog.addButton(withTitle: "清除旧记录…"), "下一步确认后，只移除已停用的配对，保留本机身份和访问密码。")
@@ -1121,7 +1131,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             } else {
                 guard choice == .alertFirstButtonReturn else { return }
                 guard let key = try? ViewerPair.parse(field.stringValue, for: record.id) else {
-                    let warning = NSAlert()
+                    let warning = WorkspaceStyle.alert("exclamationmark.triangle", warning: true)
                     warning.messageText = "配对公钥无效或不属于本机 ID"
                     warning.informativeText = "请在新版控制端重新显示并复制此设备的配对公钥。"
                     warning.runModal()
@@ -1152,7 +1162,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         do {
             try host.resetIdentity(settings: settings)
             try loadRecord()
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     @objc private func prepareIDTest() {
@@ -1172,7 +1182,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
             }
         } catch {
             refresh()
-            presentError(error)
+            showWorkspaceError(error)
         }
     }
 
@@ -1182,14 +1192,14 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
         do {
             guard try host.storage.store.load() == settings else { throw SettingsIssue.changedOnDisk }
             try loadRecord(readIdentity: true)
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     @objc private func toggle() {
         guard !preparingTest else { return }
         if host.enabled {
             host.stop()
-            do { try loadRecord() } catch { presentError(error) }
+            do { try loadRecord() } catch { showWorkspaceError(error) }
             return
         }
         guard !host.busy, enabling == nil, startAlert == nil else { return }
@@ -1268,7 +1278,7 @@ final class HostWindowController: NSWindowController, NSWindowDelegate {
                 }
                 self.refresh()
             }
-        } catch { presentError(error) }
+        } catch { showWorkspaceError(error) }
     }
 
     func readiness() -> HostReadiness {
